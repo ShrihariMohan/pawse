@@ -197,32 +197,11 @@ For manual testing, open http://127.0.0.1:4100 and add the rule shown on that pa
 
 A static marketing and docs site lives in `site/` (home, features, docs, privacy policy, and SEO use-case pages), themed to match the extension. See `site/README.md` to set your domain and host it. Regenerate the pages with `python3 scripts/gen-site.py`.
 
-## Host it
+## Deploying
 
-### Option A: Chrome Web Store, private to your team (recommended)
+Publishing the extension to the Chrome Web Store (it wants a `.zip`) and hosting the website are both covered step by step in **[DEPLOY.md](DEPLOY.md)**, including:
 
-1. **Register.** Open the Chrome Web Store Developer Dashboard with a shared team Google account and pay the one-time $5 registration fee.
-2. **Package.** Bump `version` in `extension/manifest.json`, then run `npm run package`. This writes `dist/pawse-<version>.zip` with `manifest.json` at the zip root.
-3. **Upload.** In the dashboard select **New item** and upload the zip.
-4. **Store listing.** Copy the text from `store/STORE_LISTING.md`. Upload `store/icon-128.png` and `store/screenshot-1280x800.png`. Category: Developer Tools.
-5. **Privacy practices.** Paste the single-purpose statement and the four permission justifications from `store/STORE_LISTING.md`. Answer *No* to remote code. Declare no data collection. Host the privacy policy (also in that file) somewhere reachable and paste its URL.
-6. **Distribution.** Choose a visibility:
-   - **Private:** only your Google Workspace domain, or named trusted testers and Google Groups. Best for an internal QA tool.
-   - **Unlisted:** anyone with the link can install it; it doesn’t appear in search.
-   - **Public:** listed for everyone.
-
-   Every visibility goes through the same review.
-7. **Submit for review.** The `debugger` permission usually means a closer review, so allow extra time and keep the justifications specific.
-8. **Roll it out.** Share the store link, or have your Google Workspace admin force-install it from **Admin console > Chrome browser > Apps & extensions** using the extension ID.
-9. **Update.** Bump the version, run `npm run package` again, upload the new zip and submit. Installed copies update automatically after approval.
-
-### Option B: Self-hosted, enterprise-managed Chrome only
-
-Use this only when the Web Store isn’t an option. Chrome installs extensions from outside the Web Store only through enterprise policy. On Windows, the machines also have to be joined to an Active Directory domain or enrolled in Chrome Browser Cloud Management.
-
-1. In `chrome://extensions`, select **Pack extension**, choose the `extension` folder, and keep the generated `.pem` private key safe. Every future version must be signed with the same key, or the ID changes.
-2. Load the `.crx` once to read its extension ID.
-3. Add `"update_url": "https://tools.example.com/pawse/update.xml"` to `manifest.json` and pack again.
-4. Fill in `scripts/update.xml` with the ID, the `.crx` URL and the version. Host both files over HTTPS.
-5. Push the `ExtensionInstallForcelist` policy (value `EXTENSION_ID;https://tools.example.com/pawse/update.xml`), or `ExtensionSettings` with `installation_mode: force_installed` and that `update_url`.
-6. To release, pack a new version with the same `.pem`, upload it, and update the version and URL in `update.xml`.
+- Building the upload zip with `npm run package` (`dist/pawse-<version>.zip`, `manifest.json` at the zip root).
+- Creating the Web Store item, filling the listing from `store/STORE_LISTING.md`, the privacy answers, visibility, and updates.
+- Hosting the `site/` static pages on **Cloudflare Pages** (and the privacy-policy URL the Web Store needs).
+- The self-hosted / enterprise-managed Chrome alternative.
