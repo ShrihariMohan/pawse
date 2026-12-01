@@ -119,3 +119,150 @@ test('index summary', () => {
   assert.match(md, /Seen, not tested/);
   assert.match(buildIndexSummary(entries, {}, 'jira').text, /\|\|Method\|\|Endpoint/);
 });
+
+// ---------- 1.1: body formatting, query, advanced headers, checks, import/export ----------
+import { prettyJson, minifyJson, outgoingBody, displayBody, parseQuery, withQuery, queryChanges, sameQuery, statusPhrase } from '../extension/lib/body.js';
+import { enforceLockedHeaders, isReadOnlyResponseHeader, stripResponseFraming } from '../extension/lib/headers.js';
+import { headerFindings, cookieFindings, bodyFindings, editFindings, luhn, splitSetCookie } from '../extension/lib/checks.js';
+import { parseImport, mergeRules, exportRulesFile, exportSettingsFile, sanitizeSettings, validateRule, mergeIndex } from '../extension/lib/config.js';
+import { buildFindingsReport } from '../extension/lib/export.js';
+
+test('pretty and minify keep number literals byte-exact', () => {
+  const src = '{"id":12345678901234567890,"amt":10.50,"s":"a, b: {c}","e":[],"o":{},"n":[1,{"x":"\\"q\\""}]}';
+  const pretty = prettyJson(src);
+  assert.match(pretty, /"id": 12345678901234567890/);
+  assert.match(pretty, /"amt": 10.50/);
+  assert.match(pretty, /"s": "a, b: \{c\}"/);
+  assert.match(pretty, /"e": \[\]/);
+  assert.equal(minifyJson(pretty), src);
+  assert.equal(prettyJson('not json'), 'not json');
+  assert.equal(prettyJson('42'), '42', 'scalars are left alone');
+  assert.equal(displayBody(src, false), src);
+});
+
+test('outgoingBody sends original bytes when only whitespace changed', () => {
+  const orig = '{"sku":"PAW-1","qty":2}';
+  assert.deepEqual(outgoingBody(orig, prettyJson(orig)), { body: orig, changed: false });
+  const edited = prettyJson(orig).replace('2', '3');
+  assert.deepEqual(outgoingBody(orig, edited), { body: '{"sku":"PAW-1","qty":3}', changed: true });
+  const multi = '{\n  "a": 1\n}';
+  const e2 = '{\n    "a": 2\n}';
+  assert.deepEqual(outgoingBody(multi, e2), { body: e2, changed: true }, 'indented originals are sent as typed');
+  assert.deepEqual(outgoingBody('a=1', 'a=2'), { body: 'a=2', changed: true });
+  assert.deepEqual(outgoingBody(orig, '{"sku": '), { body: '{"sku": ', changed: true }, 'broken JSON is sent as written');
+});
+
+test('query parse, rebuild and diff', () => {
+  const url = 'https://api.test/v1/orders?page=2&tag=a&tag=b&q=hello%20world#frag';
+  const q = parseQuery(url);
+  assert.deepEqual(q.map((x) => x.name), ['page', 'tag', 'tag', 'q']);
+  assert.equal(q[3].value, 'hello world');
+  const next = q.filter((x) => x.name !== 'tag').concat({ name: 'limit', value: '500' });
+  const u = new URL(withQuery(url, next));
+  assert.equal(u.pathname, '/v1/orders');
+  assert.equal(u.searchParams.get('limit'), '500');
+  assert.equal(u.hash, '#frag');
+  const ch = queryChanges(q, next);
+  assert.deepEqual(ch.map((c) => `${c.name}:${c.kind}`).sort(), ['limit:added', 'tag:removed']);
+  assert.ok(sameQuery(q, q.map((x) => ({ ...x }))));
+  assert.equal(queryChanges([{ name: 'token', value: 'a' }], [{ name: 'token', value: 'b' }])[0].sensitive, true);
+  assert.equal(statusPhrase(299), 'OK');
+});
+
+test('locked headers are enforced unless advanced editing is on', () => {
+  const orig = [{ name: 'Cookie', value: 'a=1' }, { name: 'Authorization', value: 'x' }, { name: 'Content-Length', value: '9' }];
+  const edited = [{ name: 'Cookie', value: 'a=2' }, { name: 'Authorization', value: 'y' }];
+  const basic = enforceLockedHeaders(orig, edited, false);
+  assert.equal(basic.find((h) => h.name === 'Cookie').value, 'a=1');
+  assert.equal(basic.find((h) => h.name === 'Authorization').value, 'y');
+  const adv = enforceLockedHeaders(orig, edited, true);
+  assert.equal(adv.find((h) => h.name === 'Cookie').value, 'a=2');
+  assert.equal(adv.find((h) => h.name === 'Content-Length').value, '9', 'framing stays locked');
+  assert.equal(isReadOnlyHeader('Origin', true), false);
+  assert.equal(isReadOnlyHeader('Host', true), true);
+  assert.equal(isReadOnlyResponseHeader('Set-Cookie', false), true);
+  assert.equal(isReadOnlyResponseHeader('Set-Cookie', true), false);
+  assert.deepEqual(stripResponseFraming([{ name: 'Content-Encoding', value: 'gzip' }, { name: 'X', value: '1' }]), [{ name: 'X', value: '1' }]);
+  assert.equal(redactHeaderValue('Set-Cookie', 'sid=abc'), '[redacted, 7 chars]');
+});
+
+test('passive header and cookie checks', () => {
+  const f = headerFindings({ url: 'https://api.test/x', status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Credentials': 'true', 'Content-Type': 'application/json', Server: 'nginx/1.18.0' }, requestHadAuth: true });
+  const ids = f.map((x) => x.check).sort();
+  assert.deepEqual(ids, ['auth-cacheable', 'cors-any-credentials', 'no-hsts', 'no-nosniff', 'version-disclosure']);
+  const clean = headerFindings({ url: 'https://api.test/x', status: 200, headers: [{ name: 'Content-Type', value: 'application/json' }, { name: 'X-Content-Type-Options', value: 'nosniff' }, { name: 'Strict-Transport-Security', value: 'max-age=1' }, { name: 'Cache-Control', value: 'no-store' }], requestHadAuth: true });
+  assert.deepEqual(clean, []);
+  const refl = headerFindings({ url: 'http://api.test/x', status: 200, headers: { 'access-control-allow-origin': 'https://evil.test', 'access-control-allow-credentials': 'true' }, sentOrigin: 'https://evil.test', appOrigin: 'https://app.test' });
+  assert.ok(refl.some((x) => x.check === 'cors-reflected-origin' && x.severity === 'high'));
+  const c = cookieFindings({ url: 'https://api.test/', setCookies: splitSetCookie({ 'set-cookie': 'session_id=abc; Path=/\ntheme=dark; Secure; SameSite=Lax\nold=; Max-Age=0' }) });
+  assert.deepEqual(c.map((x) => `${x.check}:${x.subject}`).sort(), ['cookie-no-httponly:session_id', 'cookie-no-samesite:session_id', 'cookie-no-secure:session_id']);
+  assert.ok(!JSON.stringify(c).includes('abc'), 'cookie values never appear in findings');
+});
+
+test('passive body checks: cards, stack traces, SQL errors, JWTs', () => {
+  assert.ok(luhn('4111111111111111'));
+  assert.ok(!luhn('4111111111111112'));
+  const card = bodyFindings({ body: '{"pan":"4111 1111 1111 1111","order":12345678901234}' });
+  assert.equal(card.length, 1);
+  assert.equal(card[0].check, 'card-number');
+  assert.match(card[0].detail, /411111…1111/);
+  assert.ok(!card[0].detail.includes('4111111111111111'));
+  assert.deepEqual(bodyFindings({ body: '{"id":1234567812345670}' }).length, 0, 'non-card prefixes are ignored');
+  assert.equal(bodyFindings({ body: 'Error\n    at handler (/srv/app/index.js:12:5)' })[0].check, 'stack-trace');
+  assert.equal(bodyFindings({ body: 'SQLSTATE[42000]: Syntax error' })[0].check, 'sql-error');
+  assert.equal(bodyFindings({ body: '{"t":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefghijk"}' })[0].check, 'jwt-in-body');
+  assert.deepEqual(bodyFindings({ body: '{"ok":true}' }), []);
+});
+
+test('removing credentials and getting a 2xx is flagged', () => {
+  const snap = { method: 'GET', pathTemplate: '/api/orders/{id}', status: 200, headerChanges: [{ name: 'Authorization', kind: 'removed' }] };
+  assert.equal(editFindings(snap)[0].check, 'auth-removed-accepted');
+  assert.deepEqual(editFindings({ ...snap, status: 401 }), []);
+  assert.deepEqual(editFindings({ ...snap, headerChanges: [{ name: 'X-Test', kind: 'removed' }] }), []);
+});
+
+test('rules import validates untrusted input and merges without duplicates', () => {
+  const good = { name: 'Orders', appOrigin: 'http://127.0.0.1:4100/', apiOrigin: 'http://127.0.0.1:4200', method: 'post', path: 'api/orders', enabled: true, id: 'evil', stage: 'response' };
+  const file = JSON.stringify({ pawse: 1, kind: 'rules', rules: [good, { name: 'bad', appOrigin: 'javascript:alert(1)', apiOrigin: 'x', path: '/' }, { ...good, mode: 'mock', mock: { status: 999, body: 1, delayMs: 99999 } }] });
+  const r = parseImport(file);
+  assert.equal(r.ok, true);
+  assert.equal(r.rules.length, 2);
+  assert.equal(r.errors.length, 1);
+  assert.equal(r.rules[0].appOrigin, 'http://127.0.0.1:4100');
+  assert.equal(r.rules[0].path, '/api/orders');
+  assert.equal(r.rules[0].method, 'POST');
+  assert.notEqual(r.rules[0].id, 'evil', 'imported rules get fresh IDs');
+  assert.deepEqual(r.rules[1].mock, { status: 200, contentType: 'application/json', body: '', delayMs: 30000 });
+  const m = mergeRules([r.rules[0]], r.rules, 'merge');
+  assert.equal(m.added, 1);
+  assert.equal(m.skipped, 1);
+  assert.equal(mergeRules([r.rules[0]], [], 'replace').rules.length, 0);
+  assert.equal(parseImport('{').ok, false);
+  assert.equal(parseImport(JSON.stringify({ pawse: 99, rules: [] })).ok, false);
+  const exp = exportRulesFile(r.rules);
+  assert.ok(!('id' in exp.rules[0]));
+  assert.equal(parseImport(JSON.stringify(exp)).rules.length, 2, 'round trip');
+});
+
+test('settings export and import', () => {
+  assert.deepEqual(sanitizeSettings({ timeoutSec: 5, advancedHeaders: 'yes', keepHistory: true, junk: 1 }), { timeoutSec: 15, blockOutOfScopeRedirects: true, autoFormat: true, advancedHeaders: false, passiveChecks: true, keepHistory: true });
+  const idx = { 'GET http://a.test/x': { key: 'GET http://a.test/x', method: 'GET', apiOrigin: 'http://a.test', appOrigin: 'http://b.test', pathTemplate: '/x', notes: 'JIRA-1', starred: true, tests: 2 } };
+  const file = exportSettingsFile({ settings: { timeoutSec: 60 }, rules: [], index: idx, includeIndex: true });
+  const back = parseImport(JSON.stringify(file));
+  assert.equal(back.kind, 'settings');
+  assert.equal(back.settings.timeoutSec, 60);
+  assert.equal(back.index.length, 1);
+  assert.equal(back.index[0].notes, 'JIRA-1');
+  const merged = mergeIndex({}, back.index);
+  assert.equal(merged.added, 1);
+  assert.ok(!('index' in exportSettingsFile({ settings: {}, rules: [], index: idx })), 'index is opt-in');
+  assert.equal(validateRule({ appOrigin: 'https://a.test', apiOrigin: 'https://b.test', path: '/x', id: 'keep' }, { keepId: true }).rule.id, 'keep');
+});
+
+test('findings report', () => {
+  const f = [{ severity: 'low', title: 'Missing nosniff', method: 'GET', pathTemplate: '/x', apiOrigin: 'http://a', detail: 'd|x', count: 1, lastSeen: 1 }, { severity: 'high', title: 'Card', method: 'GET', pathTemplate: '/y', apiOrigin: 'http://a', detail: 'pan', count: 2, lastSeen: 2 }];
+  const md = buildFindingsReport(f, {}, 'markdown').text;
+  assert.ok(md.indexOf('Card') < md.indexOf('Missing nosniff'), 'high severity first');
+  assert.match(md, /d\\\|x/);
+  for (const fmt of ['jira', 'slack', 'text']) assert.ok(buildFindingsReport(f, {}, fmt).text.includes('Card'));
+});

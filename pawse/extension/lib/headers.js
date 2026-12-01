@@ -1,19 +1,43 @@
 // Header classification and redaction. Pure functions shared by the service worker and the side panel.
 
-// Headers Chrome owns. Shown read-only and passed through with their original values.
+// Headers Chrome owns. Shown read-only and passed through with their original values,
+// unless Advanced header editing is on in Settings.
 const CHROME_MANAGED = new Set([
   'accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method',
   'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive',
   'origin', 'referer', 'set-cookie', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via', 'user-agent',
 ]);
 
-export function isReadOnlyHeader(name) {
+// Framing headers. Chrome computes these, so they stay locked even in advanced mode.
+const ALWAYS_LOCKED = new Set(['content-length', 'host', 'connection', 'keep-alive', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'expect', 'proxy-connection']);
+
+export function isReadOnlyHeader(name, advanced = false) {
   const n = String(name).toLowerCase();
+  if (advanced) return ALWAYS_LOCKED.has(n) || n.startsWith(':');
   return CHROME_MANAGED.has(n) || n.startsWith('sec-') || n.startsWith('proxy-');
 }
 
+// Response headers that describe the original bytes. Pawse sends a decoded body when it rewrites a
+// response, so these are dropped from the rewrite and Chrome recomputes them.
+const RESPONSE_FRAMING = new Set(['content-length', 'content-encoding', 'transfer-encoding', 'connection', 'keep-alive']);
+export function isReadOnlyResponseHeader(name, advanced = false) {
+  const n = String(name).toLowerCase();
+  if (RESPONSE_FRAMING.has(n)) return true;
+  return !advanced && n === 'set-cookie';
+}
+export function stripResponseFraming(list) {
+  return (list || []).filter((h) => !RESPONSE_FRAMING.has(String(h.name).toLowerCase()));
+}
+
+// Without advanced editing, locked headers always leave with their original values,
+// whatever the edit list says.
+export function enforceLockedHeaders(original, edited, advanced = false) {
+  const locked = (h) => isReadOnlyHeader(h.name, advanced);
+  return [...(original || []).filter(locked), ...(edited || []).filter((h) => !locked(h))];
+}
+
 const SENSITIVE_HEADERS = new Set([
-  'authorization', 'proxy-authorization', 'cookie', 'x-api-key', 'api-key', 'apikey', 'x-auth-token',
+  'authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'x-api-key', 'api-key', 'apikey', 'x-auth-token',
   'x-access-token', 'x-csrf-token', 'x-xsrf-token', 'x-amz-security-token', 'x-goog-api-key',
 ]);
 
