@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS = {
   keepHistory: false,
   pauseMultipart: false,
   redactCopies: true,
+  rearmOnReload: false,
 };
 
 const clampInt = (v, lo, hi, dflt) => {
@@ -33,7 +34,7 @@ export function sanitizeSettings(input) {
   const s = { ...DEFAULT_SETTINGS };
   if (!input || typeof input !== 'object') return s;
   s.timeoutSec = clampInt(input.timeoutSec, 15, 600, DEFAULT_SETTINGS.timeoutSec);
-  for (const k of ['blockOutOfScopeRedirects', 'autoFormat', 'advancedHeaders', 'passiveChecks', 'keepHistory', 'pauseMultipart', 'redactCopies']) {
+  for (const k of ['blockOutOfScopeRedirects', 'autoFormat', 'advancedHeaders', 'passiveChecks', 'keepHistory', 'pauseMultipart', 'redactCopies', 'rearmOnReload']) {
     if (typeof input[k] === 'boolean') s[k] = input[k];
   }
   return s;
@@ -49,6 +50,29 @@ export function sanitizeMock(m) {
     body: str(m.body, 200_000),
     delayMs: clampInt(m.delayMs, 0, 30_000, 0),
   };
+}
+
+export const MAX_PROFILES = 30;
+// An auth profile is a named set of request-header overrides used to replay a request as another
+// identity (IDOR/BOLA testing). Values are secrets the tester entered; they live only on this device.
+export function sanitizeProfile(pf, { keepId = false } = {}) {
+  if (!pf || typeof pf !== 'object') return null;
+  const headers = (Array.isArray(pf.headers) ? pf.headers : []).slice(0, 40)
+    .map((hd) => ({ name: str(hd?.name, 200).trim(), value: str(hd?.value, 8000) }))
+    .filter((hd) => hd.name);
+  const name = str(pf.name, 80).trim();
+  if (!name) return null;
+  return {
+    id: keepId && typeof pf.id === 'string' && pf.id ? pf.id.slice(0, 64) : crypto.randomUUID(),
+    name,
+    color: /^#[0-9a-fA-F]{6}$/.test(pf.color) ? pf.color : '',
+    expectForbidden: pf.expectForbidden === true,
+    headers,
+    createdAt: Number.isFinite(pf.createdAt) ? pf.createdAt : Date.now(),
+  };
+}
+export function sanitizeProfiles(list) {
+  return (Array.isArray(list) ? list : []).slice(0, MAX_PROFILES).map((p) => sanitizeProfile(p, { keepId: true })).filter(Boolean);
 }
 
 const TAMPER_OPS = new Set([...TAMPER_REQUEST_OPS, ...TAMPER_RESPONSE_OPS]);

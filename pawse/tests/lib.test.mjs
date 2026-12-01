@@ -245,7 +245,7 @@ test('rules import validates untrusted input and merges without duplicates', () 
 });
 
 test('settings export and import', () => {
-  assert.deepEqual(sanitizeSettings({ timeoutSec: 5, advancedHeaders: 'yes', keepHistory: true, junk: 1 }), { timeoutSec: 15, blockOutOfScopeRedirects: true, autoFormat: true, advancedHeaders: false, passiveChecks: true, keepHistory: true, pauseMultipart: false, redactCopies: true });
+  assert.deepEqual(sanitizeSettings({ timeoutSec: 5, advancedHeaders: 'yes', keepHistory: true, junk: 1 }), { timeoutSec: 15, blockOutOfScopeRedirects: true, autoFormat: true, advancedHeaders: false, passiveChecks: true, keepHistory: true, pauseMultipart: false, redactCopies: true, rearmOnReload: false });
   const idx = { 'GET http://a.test/x': { key: 'GET http://a.test/x', method: 'GET', apiOrigin: 'http://a.test', appOrigin: 'http://b.test', pathTemplate: '/x', notes: 'JIRA-1', starred: true, tests: 2 } };
   const file = exportSettingsFile({ settings: { timeoutSec: 60 }, rules: [], index: idx, includeIndex: true });
   const back = parseImport(JSON.stringify(file));
@@ -363,4 +363,68 @@ test('snippets and copy-as-curl/fetch', () => {
   const f = toFetch(req);
   assert.match(f, /"method": "POST"/);
   assert.match(f, /credentials/);
+});
+
+// ---------- Phase 5: profiles, HAR, OpenAPI ----------
+import { sanitizeProfile, sanitizeProfiles } from '../extension/lib/config.js';
+import { buildHar } from '../extension/lib/har.js';
+import { parseOpenApi, endpointsToIndex, coverage, specPathToTemplate } from '../extension/lib/openapi.js';
+
+test('auth profiles are sanitised', () => {
+  const p = sanitizeProfile({ name: '  User B  ', headers: [{ name: 'Authorization', value: 'Bearer b' }, { name: '', value: 'x' }], color: '#ff0000', expectForbidden: true });
+  assert.equal(p.name, 'User B');
+  assert.equal(p.headers.length, 1);
+  assert.equal(p.color, '#ff0000');
+  assert.equal(p.expectForbidden, true);
+  assert.ok(p.id);
+  assert.equal(sanitizeProfile({ headers: [] }), null, 'needs a name');
+  assert.equal(sanitizeProfile({ name: 'x', color: 'red' }).color, '', 'bad colour dropped');
+  const list = sanitizeProfiles([{ name: 'A', id: 'keep', headers: [] }, null, { nope: 1 }]);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].id, 'keep');
+});
+
+test('HAR export shapes request and response', () => {
+  const snap = { stage: 'response', method: 'POST', url: 'https://api.test/orders?x=1', sentHeaders: [{ name: 'Authorization', value: '[redacted, 5 chars]' }, { name: 'Content-Type', value: 'application/json' }],
+    sentBody: '{"a":1}', status: 201, statusText: 'Created', responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], sentResponseBody: '{"id":1}', pausedAt: 1000, decidedAt: 1200, outcome: 'response-edited', ruleName: 'Orders' };
+  const har = buildHar([snap], { version: '1.2.0' });
+  assert.equal(har.log.version, '1.2');
+  const e = har.log.entries[0];
+  assert.equal(e.request.method, 'POST');
+  assert.deepEqual(e.request.queryString, [{ name: 'x', value: '1' }]);
+  assert.equal(e.request.postData.text, '{"a":1}');
+  assert.equal(e.response.status, 201);
+  assert.equal(e.response.content.text, '{"id":1}');
+  assert.match(JSON.stringify(e), /redacted/);
+  assert.ok(!JSON.stringify(har).includes('password'));
+});
+
+test('OpenAPI parse, index and coverage', () => {
+  assert.equal(specPathToTemplate('/orders/{orderId}/items/{itemId}'), '/orders/{id}/items/{id}');
+  const spec = { openapi: '3.0.1', info: { title: 'Shop', version: '1' }, servers: [{ url: 'https://api.shop.dev/v1' }],
+    paths: { '/orders': { get: { summary: 'List', tags: ['orders'] }, post: {} }, '/orders/{id}': { get: {}, delete: {} } } };
+  const r = parseOpenApi(spec);
+  assert.equal(r.ok, true);
+  assert.equal(r.apiOrigin, 'https://api.shop.dev');
+  assert.equal(r.endpoints.length, 4);
+  const idx = {};
+  for (const e of endpointsToIndex(r.endpoints)) idx[e.key] = e;
+  assert.equal(Object.keys(idx).length, 4);
+  assert.ok(idx['GET https://api.shop.dev/orders'].fromSpec);
+  let cov = coverage(idx);
+  assert.deepEqual(cov, { total: 4, tested: 0, untested: 4, pct: 0 });
+  idx['GET https://api.shop.dev/orders'].tests = 2;
+  cov = coverage(idx);
+  assert.equal(cov.tested, 1);
+  assert.equal(cov.pct, 25);
+  // swagger 2 with basePath
+  const v2 = parseOpenApi({ swagger: '2.0', host: 'api.v2.test', basePath: '/api', schemes: ['https'], paths: { '/ping': { get: {} } } });
+  assert.equal(v2.ok, true);
+  assert.equal(v2.endpoints[0].key, 'GET https://api.v2.test/api/ping');
+  // needs an origin when servers are relative/missing
+  const rel = parseOpenApi({ openapi: '3.0.0', info: {}, paths: { '/x': { get: {} } } });
+  assert.equal(rel.ok, false);
+  assert.equal(rel.error, 'needs-origin');
+  assert.equal(parseOpenApi({ openapi: '3.0.0', info: {}, servers: [{ url: '/x' }], paths: { '/x': { get: {} } } }, { apiOrigin: 'https://chosen.test' }).apiOrigin, 'https://chosen.test');
+  assert.equal(parseOpenApi({ foo: 1 }).ok, false);
 });

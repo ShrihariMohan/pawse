@@ -595,6 +595,85 @@ await check('Multipart pauses for header editing when the setting is on; body st
 });
 
 
+
+// ---------- Phase 5: replay, replay-as, screenshots, OpenAPI, rearm ----------
+await check('Replay resends a request from the page and returns the response', async () => {
+  savedRules = await baseRules();
+  await resetLog();
+  const res = await H('replay', { request: { method: 'GET', url: API + '/api/orders/42', headers: [{ name: 'Authorization', value: 'Bearer admin-token' }], body: null } });
+  assert(res.ok && res.status === 200, JSON.stringify(res));
+  assert(JSON.parse(res.body).id === 42, res.body);
+  const got = await arrivals('/api/orders/42');
+  assert(got.length === 1, `replay should reach the server once: ${got.length}`);
+  assert(!got[0].headers['x-pawse-replay'] === false || got[0].headers['x-pawse-replay'], 'marker header present on the wire');
+  return `status ${res.status}, ${res.ms} ms`;
+});
+
+await check('Replay as an auth profile swaps credentials; forbidden profile getting 2xx is flagged (IDOR)', async () => {
+  await sw.evaluate(() => chrome.storage.local.set({ profiles: [
+    { id: 'viewer', name: 'Viewer', headers: [{ name: 'Authorization', value: 'Bearer viewer-token' }], expectForbidden: true, createdAt: 1 },
+  ] }));
+  await sleep(150);
+  // /api/orders POST returns 403 for viewer-token: a correct denial, so no finding.
+  const denied = await H('replay', { request: { method: 'POST', url: API + '/api/orders', headers: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Authorization', value: 'Bearer admin-token' }], body: '{"sku":"X","qty":1}' }, profileId: 'viewer' });
+  assert(denied.status === 403, `expected 403 for viewer: ${denied.status}`);
+  // /api/orders/42 GET has no auth check: a forbidden profile still gets 200 -> IDOR finding.
+  const leak = await H('replay', { request: { method: 'GET', url: API + '/api/orders/42', headers: [{ name: 'Authorization', value: 'Bearer admin-token' }], body: null }, profileId: 'viewer' });
+  assert(leak.status === 200 && leak.label === 'Viewer', JSON.stringify(leak));
+  await sleep(200);
+  const f = Object.values((await state()).findings).find((x) => x.title && x.title.includes('IDOR'));
+  assert(f && f.severity === 'high', 'IDOR finding expected');
+  // profile values must not appear in broadcast state
+  const st = await state();
+  assert(!JSON.stringify(st.profiles).includes('viewer-token'), 'profile secret leaked into state');
+  assert(st.profiles[0].headers[0].hasValue === true, 'profile headers masked with hasValue');
+  await sw.evaluate(() => chrome.storage.local.remove('profiles'));
+  return 'denial clean, IDOR flagged, secrets masked';
+});
+
+await check('replayAll runs a request under several profiles', async () => {
+  await sw.evaluate(() => chrome.storage.local.set({ profiles: [{ id: 'a', name: 'Admin', headers: [{ name: 'Authorization', value: 'Bearer admin-token' }], createdAt: 1 }] }));
+  await sleep(150);
+  const out = await H('replayAll', { request: { method: 'GET', url: API + '/api/orders/42', headers: [], body: null }, profileIds: [null, 'a'] });
+  assert(out.length === 2 && out[0].label === 'As sent' && out[1].label === 'Admin', JSON.stringify(out.map((x) => x.label)));
+  await sw.evaluate(() => chrome.storage.local.remove('profiles'));
+});
+
+await check('Capture screenshot returns a PNG data URL', async () => {
+  const r = await H('captureScreenshot', {});
+  assert(typeof r.dataUrl === 'string' && r.dataUrl.startsWith('data:image/png;base64,') && r.dataUrl.length > 1000, 'no screenshot');
+});
+
+await check('OpenAPI import seeds the index and coverage counts it', async () => {
+  const spec = { endpoints: [
+    { key: `GET ${API}/api/orders/{id}`, method: 'GET', apiOrigin: API, appOrigin: APP, pathTemplate: '/api/orders/{id}', samplePath: '/api/orders/1', summary: 'Get order', tags: ['orders'] },
+    { key: `GET ${API}/api/widgets`, method: 'GET', apiOrigin: API, appOrigin: APP, pathTemplate: '/api/widgets', samplePath: '/api/widgets', summary: '', tags: [] },
+  ] };
+  const r = await H('specImport', spec);
+  assert(r.added >= 1, `added ${r.added}`);
+  const idx = (await state()).index;
+  assert(idx[`GET ${API}/api/widgets`]?.fromSpec === true, 'spec endpoint not added');
+  // the existing /api/orders/{id} we already tested should now also be marked fromSpec
+  assert(idx[`GET ${API}/api/orders/{id}`]?.fromSpec === true, 'existing endpoint not marked from spec');
+});
+
+await check('Stay armed on same-origin reload when the setting is on', async () => {
+  await setSettings({ rearmOnReload: true });
+  await H('arm', { tabId });
+  assert((await state()).armed, 'armed');
+  await page.reload();
+  await sleep(600);
+  assert((await state()).armed, 'should still be armed after a same-origin reload');
+  // a cross-origin navigation still disarms
+  await page.goto('http://127.0.0.1:4300/landing').catch(() => {});
+  await sleep(400);
+  assert(!(await state()).armed, 'cross-origin navigation should disarm');
+  await setSettings({ rearmOnReload: false });
+  await page.goto(APP);
+  await sleep(200);
+});
+
+
 // ---------- UI screenshots of the real side panel ----------
 if (SHOTS) {
   const p = run('createOrder');
