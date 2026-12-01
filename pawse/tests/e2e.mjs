@@ -538,6 +538,63 @@ await check('Rules import from a file through the settings page', async () => {
   await sp.close();
 });
 
+
+// ---------- Phase 3/4: tamper rules, multipart ----------
+await check('Tamper rule rewrites a request automatically with no pause', async () => {
+  savedRules = await baseRules();
+  await setRules([{ id: 'tamp', name: 'Force admin role', enabled: true, appOrigin: APP, apiOrigin: API, method: 'POST', path: '/api/orders', mode: 'tamper',
+    tamper: { actions: [
+      { op: 'remove-header', where: 'request', name: 'Authorization' },
+      { op: 'set-header', where: 'request', name: 'X-Role', value: 'admin' },
+      { op: 'set-json', where: 'request', name: '$.qty', value: '-5' },
+    ], delayMs: 0 } }, ...savedRules]);
+  await resetLog();
+  const res = await run('createOrder');
+  await sleep(200);
+  assert((await state()).paused.length === 0, 'tamper must not pause');
+  const g = (await arrivals('/api/orders'))[0];
+  assert(!g.headers.authorization, 'Authorization should be stripped');
+  assert(g.headers['x-role'] === 'admin', 'X-Role added');
+  assert(JSON.parse(g.body).qty === -5, `body not tampered: ${g.body}`);
+  assert(res.status === 401, `page saw ${res.status}`);
+  const snap = (await state()).completed[0];
+  assert(snap.outcome === 'forwarded-edited' && snap.auto, 'recorded as an automatic edit');
+  await setRules(savedRules);
+  return 'auth stripped, role forced, qty set to -5';
+});
+
+await check('Tamper rule can also rewrite the response status', async () => {
+  savedRules = await baseRules();
+  await setRules([{ id: 'tr', name: 'Force 500 on orders', enabled: true, appOrigin: APP, apiOrigin: API, method: 'GET', path: '/api/orders/:id', mode: 'tamper',
+    tamper: { actions: [{ op: 'set-status', where: 'response', name: '', value: '503' }, { op: 'set-json', where: 'response', name: '$.status', value: '"down"' }] } }, ...savedRules]);
+  await resetLog();
+  const res = await run('getOrder');
+  assert(res.status === 503, `page saw ${res.status}`);
+  assert(JSON.parse(res.body).status === 'down', res.body);
+  assert((await arrivals('/api/orders/42')).length === 1, 'the API was still called');
+  await setRules(savedRules);
+});
+
+await check('Multipart pauses for header editing when the setting is on; body stays read-only', async () => {
+  await setSettings({ pauseMultipart: true });
+  await resetLog();
+  const p = run('upload');
+  const [r] = await waitPaused('/api/upload');
+  assert(r.multipart && r.bodyReadOnly, `expected read-only multipart: ${JSON.stringify({ m: r.multipart, ro: r.bodyReadOnly })}`);
+  const headers = r.headers.concat([{ name: 'X-Scan', value: 'pawse' }]);
+  await H('decide', { id: r.id, action: 'forward', edits: { headers, body: 'IGNORED' } });
+  await p;
+  const g = (await arrivals('/api/upload'))[0];
+  assert(g.headers['x-scan'] === 'pawse', 'header edit applied');
+  assert(/multipart\/form-data/.test(g.headers['content-type']), 'multipart content-type preserved');
+  assert(g.body.includes('a.txt') && g.body.includes('abc'), `original multipart body must be intact: ${g.body.slice(0, 80)}`);
+  await setSettings({ pauseMultipart: false });
+  await resetLog();
+  const res = await run('upload');
+  assert(res.status === 200 && (await arrivals('/api/upload')).length === 1, 'multipart passes through when the setting is off');
+});
+
+
 // ---------- UI screenshots of the real side panel ----------
 if (SHOTS) {
   const p = run('createOrder');

@@ -245,7 +245,7 @@ test('rules import validates untrusted input and merges without duplicates', () 
 });
 
 test('settings export and import', () => {
-  assert.deepEqual(sanitizeSettings({ timeoutSec: 5, advancedHeaders: 'yes', keepHistory: true, junk: 1 }), { timeoutSec: 15, blockOutOfScopeRedirects: true, autoFormat: true, advancedHeaders: false, passiveChecks: true, keepHistory: true });
+  assert.deepEqual(sanitizeSettings({ timeoutSec: 5, advancedHeaders: 'yes', keepHistory: true, junk: 1 }), { timeoutSec: 15, blockOutOfScopeRedirects: true, autoFormat: true, advancedHeaders: false, passiveChecks: true, keepHistory: true, pauseMultipart: false, redactCopies: true });
   const idx = { 'GET http://a.test/x': { key: 'GET http://a.test/x', method: 'GET', apiOrigin: 'http://a.test', appOrigin: 'http://b.test', pathTemplate: '/x', notes: 'JIRA-1', starred: true, tests: 2 } };
   const file = exportSettingsFile({ settings: { timeoutSec: 60 }, rules: [], index: idx, includeIndex: true });
   const back = parseImport(JSON.stringify(file));
@@ -265,4 +265,102 @@ test('findings report', () => {
   assert.ok(md.indexOf('Card') < md.indexOf('Missing nosniff'), 'high severity first');
   assert.match(md, /d\\\|x/);
   for (const fmt of ['jira', 'slack', 'text']) assert.ok(buildFindingsReport(f, {}, fmt).text.includes('Card'));
+});
+
+// ---------- Phase 3/4: tamper, jwt, snippets, copy-as ----------
+import { parsePath, formatPath, setPath, getPath, removePath, applyTamper, leafPaths, setJsonField, parseLossless, stringifyLike } from '../extension/lib/tamper.js';
+import { decodeJwt, encodeJwt, verifyHs, findJwt, claimNotes } from '../extension/lib/jwt.js';
+import { SNIPPETS, snippetJsonValue, toCurl, toFetch } from '../extension/lib/snippets.js';
+import { sanitizeTamper } from '../extension/lib/config.js';
+
+test('JSON paths parse, get, set and remove', () => {
+  assert.deepEqual(parsePath('$.a.b[0]'), ['a', 'b', 0]);
+  assert.deepEqual(parsePath('a.0.c'), ['a', 0, 'c']);
+  assert.deepEqual(parsePath('$["x y"].z'), ['x y', 'z']);
+  assert.deepEqual(parsePath('/items/2/id'), ['items', 2, 'id']);
+  assert.equal(formatPath(['a', 0, 'x y']), '$.a[0]["x y"]');
+  const o = { a: { b: [{ id: 1 }] } };
+  assert.equal(getPath(o, ['a', 'b', 0, 'id']), 1);
+  setPath(o, ['a', 'b', 0, 'id'], 9);
+  assert.equal(o.a.b[0].id, 9);
+  removePath(o, ['a', 'b', 0, 'id']);
+  assert.equal('id' in o.a.b[0], false);
+  assert.deepEqual(leafPaths('{"a":1,"b":{"c":[2,3]}}').sort(), ['$.a', '$.b.c[0]', '$.b.c[1]']);
+});
+
+test('lossless JSON keeps big ints and trailing-zero decimals', () => {
+  const src = '{"id":12345678901234567890,"amt":10.50}';
+  const v = parseLossless(src);
+  v.extra = true;
+  const out = stringifyLike(src, v);
+  assert.match(out, /"id":12345678901234567890/);
+  assert.match(out, /"amt":10.50/);
+  assert.match(out, /"extra":true/);
+  const set = setJsonField('{"qty":2}', '$.qty', '3');
+  assert.deepEqual(set, { ok: true, body: '{"qty":3}' });
+  assert.equal(setJsonField('not json', 'x', '1').ok, false);
+  assert.equal(setJsonField('{"a":1}', '$.b', '"x"').body, '{"a":1,"b":"x"}');
+});
+
+test('applyTamper edits headers, query and JSON, and reports misses', () => {
+  const target = { headers: [{ name: 'Authorization', value: 'Bearer a' }], body: '{"role":"user","qty":2}', url: 'https://api.test/x?page=1' };
+  const actions = [
+    { op: 'remove-header', where: 'request', name: 'Authorization' },
+    { op: 'set-header', where: 'request', name: 'X-Test', value: '1' },
+    { op: 'set-json', where: 'request', name: '$.role', value: '"admin"' },
+    { op: 'set-query', where: 'request', name: 'limit', value: '-1' },
+    { op: 'remove-json', where: 'request', name: '$.missing' },
+  ];
+  const r = applyTamper(target, actions, 'request');
+  assert.equal(r.headers.find((h) => h.name === 'Authorization'), undefined);
+  assert.equal(r.headers.find((h) => h.name === 'X-Test').value, '1');
+  assert.match(r.body, /"role":"admin"/);
+  assert.match(r.body, /"qty":2/);
+  assert.match(r.url, /limit=-1/);
+  assert.equal(r.applied.length, 4);
+  assert.equal(r.errors.length, 1);
+  const resp = applyTamper({ headers: [], body: '{"ok":true}', status: 200 }, [{ op: 'set-status', where: 'response', name: '', value: '500' }], 'response');
+  assert.equal(resp.status, 500);
+  assert.equal(sanitizeTamper({ actions: [{ op: 'set-status', where: 'request', name: '', value: '1' }, { op: 'nope' }, { op: 'set-json', where: 'request', name: 'a', value: 'b' }] }).actions.length, 1, 'set-status is response-only; unknown ops dropped');
+});
+
+test('JWT decode, edit, re-sign and verify (HS256)', async () => {
+  const token = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMiLCJyb2xlIjoidXNlciJ9.3Rr7Cu8d4Z0J3o8l0mkd4aЕ';
+  const good = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.';
+  const d = decodeJwt(good + 'x');
+  assert.equal(d.ok, true);
+  assert.equal(d.header.alg, 'HS256');
+  assert.equal(d.payload.sub, '123');
+  const signed = await encodeJwt({ header: { alg: 'HS256', typ: 'JWT' }, payload: { sub: '123', role: 'admin' }, secret: 'secret' });
+  assert.equal(signed.ok && signed.signed, true);
+  const v = await verifyHs(signed.token, 'secret');
+  assert.equal(v.valid, true);
+  assert.equal((await verifyHs(signed.token, 'wrong')).valid, false);
+  const none = await encodeJwt({ header: { alg: 'none' }, payload: { admin: true } });
+  assert.ok(none.token.endsWith('.'));
+  const rs = await encodeJwt({ header: { alg: 'RS256' }, payload: { a: 1 }, keepSignature: 'orig' });
+  assert.equal(rs.signed, false);
+  assert.ok(rs.token.endsWith('.orig'));
+  assert.equal(findJwt('Bearer ' + signed.token), signed.token);
+  assert.equal(claimNotes({ exp: 1 }).find((c) => c.claim === 'exp').warn, true);
+});
+
+test('snippets and copy-as-curl/fetch', () => {
+  assert.equal(snippetJsonValue('null'), null);
+  assert.equal(snippetJsonValue('neg'), -1);
+  assert.equal(snippetJsonValue('long').length, 10000);
+  assert.ok(SNIPPETS.find((s) => s.id === 'sqli'));
+  const req = { method: 'POST', url: 'https://api.test/x', headers: [{ name: 'Authorization', value: 'Bearer secret' }, { name: 'Cookie', value: 'a=1' }, { name: 'X-Test', value: '1' }], body: '{"a":1}' };
+  const curl = toCurl(req);
+  assert.match(curl, /curl 'https:\/\/api\.test\/x'/);
+  assert.match(curl, /-X POST/);
+  assert.match(curl, /Authorization: REDACTED/);
+  assert.ok(!curl.includes('secret'), 'auth redacted by default');
+  assert.ok(!curl.includes('Cookie'), 'managed headers dropped by default');
+  assert.match(curl, /--data-raw '\{"a":1\}'/);
+  assert.ok(toCurl(req, { redactAuth: false }).includes('Bearer secret'));
+  assert.ok(toCurl(req, { includeManaged: true, redactAuth: false }).includes('Cookie: a=1'));
+  const f = toFetch(req);
+  assert.match(f, /"method": "POST"/);
+  assert.match(f, /credentials/);
 });

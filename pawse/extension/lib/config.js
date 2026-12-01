@@ -5,7 +5,9 @@ import { validStatus } from './body.js';
 
 export const EXPORT_FORMAT = 1;
 export const STAGES = ['request', 'response', 'both'];
-export const MODES = ['pause', 'mock'];
+export const MODES = ['pause', 'mock', 'tamper'];
+export const TAMPER_REQUEST_OPS = ['set-header', 'remove-header', 'set-query', 'remove-query', 'set-json', 'remove-json', 'replace'];
+export const TAMPER_RESPONSE_OPS = ['set-status', 'set-header', 'remove-header', 'set-json', 'remove-json', 'replace'];
 export const MAX_RULES = 500;
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 export const MAX_HISTORY = 500;
@@ -17,6 +19,8 @@ export const DEFAULT_SETTINGS = {
   advancedHeaders: false,
   passiveChecks: true,
   keepHistory: false,
+  pauseMultipart: false,
+  redactCopies: true,
 };
 
 const clampInt = (v, lo, hi, dflt) => {
@@ -29,7 +33,7 @@ export function sanitizeSettings(input) {
   const s = { ...DEFAULT_SETTINGS };
   if (!input || typeof input !== 'object') return s;
   s.timeoutSec = clampInt(input.timeoutSec, 15, 600, DEFAULT_SETTINGS.timeoutSec);
-  for (const k of ['blockOutOfScopeRedirects', 'autoFormat', 'advancedHeaders', 'passiveChecks', 'keepHistory']) {
+  for (const k of ['blockOutOfScopeRedirects', 'autoFormat', 'advancedHeaders', 'passiveChecks', 'keepHistory', 'pauseMultipart', 'redactCopies']) {
     if (typeof input[k] === 'boolean') s[k] = input[k];
   }
   return s;
@@ -47,6 +51,20 @@ export function sanitizeMock(m) {
   };
 }
 
+const TAMPER_OPS = new Set([...TAMPER_REQUEST_OPS, ...TAMPER_RESPONSE_OPS]);
+export function sanitizeTamper(t) {
+  const actions = Array.isArray(t?.actions) ? t.actions : [];
+  const out = [];
+  for (const a of actions.slice(0, 50)) {
+    if (!a || typeof a !== 'object' || !TAMPER_OPS.has(a.op)) continue;
+    const where = a.where === 'response' ? 'response' : 'request';
+    if (where === 'request' && !TAMPER_REQUEST_OPS.includes(a.op)) continue;
+    if (where === 'response' && !TAMPER_RESPONSE_OPS.includes(a.op)) continue;
+    out.push({ op: a.op, where, name: str(a.name, 2000), value: str(a.value, 200_000) });
+  }
+  return { actions: out, delayMs: clampInt(t?.delayMs, 0, 30_000, 0) };
+}
+
 // Returns { ok, rule } or { ok: false, error }. keepId keeps the ID (local edits); imports get new IDs.
 export function validateRule(r, { keepId = false } = {}) {
   if (!r || typeof r !== 'object') return { ok: false, error: 'Not a rule object' };
@@ -59,8 +77,15 @@ export function validateRule(r, { keepId = false } = {}) {
   let path = str(r.path, 500).trim();
   if (!path) return { ok: false, error: 'Missing path' };
   if (!path.startsWith('/')) path = '/' + path;
-  const stage = STAGES.includes(r.stage) ? r.stage : 'request';
+  let stage = STAGES.includes(r.stage) ? r.stage : 'request';
   const mode = MODES.includes(r.mode) ? r.mode : 'pause';
+  // A tamper rule's stage follows the stages its actions touch.
+  if (mode === 'tamper') {
+    const acts = Array.isArray(r.tamper?.actions) ? r.tamper.actions : [];
+    const req = acts.some((a) => (a?.where || 'request') === 'request');
+    const res = acts.some((a) => a?.where === 'response');
+    stage = res && req ? 'both' : res ? 'response' : 'request';
+  }
   const rule = {
     id: keepId && typeof r.id === 'string' && r.id ? r.id.slice(0, 64) : crypto.randomUUID(),
     name: str(r.name, 120).trim() || `${method === 'ANY' ? 'Any' : method} ${path}`,
@@ -71,9 +96,14 @@ export function validateRule(r, { keepId = false } = {}) {
     path,
     stage,
     mode,
+    group: str(r.group, 80).trim(),
     createdAt: Number.isFinite(r.createdAt) ? r.createdAt : Date.now(),
   };
   if (mode === 'mock') rule.mock = sanitizeMock(r.mock);
+  else if (mode === 'tamper') {
+    rule.tamper = sanitizeTamper(r.tamper);
+    if (!rule.tamper.actions.length) return { ok: false, error: 'A tamper rule needs at least one action' };
+  } else if (Number.isFinite(r.delayMs) && r.delayMs > 0) rule.delayMs = clampInt(r.delayMs, 0, 30_000, 0);
   return { ok: true, rule };
 }
 

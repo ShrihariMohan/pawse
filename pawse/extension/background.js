@@ -6,7 +6,8 @@ import { headersToList, getHeader, sameHeaders, isTextualContentType, redactHead
 import { headerChanges, bodyChanges } from './lib/diff.js';
 import { outgoingBody, parseQuery, sameQuery, withQuery, queryChanges, statusPhrase, validStatus } from './lib/body.js';
 import { headerFindings, cookieFindings, bodyFindings, editFindings, splitSetCookie, findingId } from './lib/checks.js';
-import { DEFAULT_SETTINGS, sanitizeSettings, sanitizeMock, mergeIndex, MAX_HISTORY } from './lib/config.js';
+import { DEFAULT_SETTINGS, sanitizeSettings, sanitizeMock, sanitizeTamper, mergeIndex, MAX_HISTORY } from './lib/config.js';
+import { applyTamper } from './lib/tamper.js';
 
 const PROTOCOL = '1.3';
 const MAX_COMPLETED = 25;
@@ -31,6 +32,7 @@ const S = {
   catchNext: new Set(), // networkIds whose response the tester asked to pause ("Forward + catch response")
   netReq: new Map(), // networkId -> { url, method, hasAuth, endpointKey } for in-scope API calls, for passive checks
   fulfilled: new Set(), // networkIds Pawse answered or rewrote; passive checks skip them
+  autoTamperResp: new Map(), // networkId -> { ruleId, ruleName } for tamper rules that also edit the response
   originProbe: new Map(), // networkId -> snapshot, for requests sent with an edited Origin
   findings: {}, // passive security findings, metadata only
   history: [], // opt-in saved history (Settings > Save request history), redacted snapshots
@@ -137,7 +139,7 @@ function applyPatterns() {
       const rules = rulesForApp(S.armed.origin);
       for (const o of activeApiOrigins()) {
         patterns.push({ urlPattern: `${o}/*`, requestStage: 'Request' });
-        if (rules.some((r) => r.apiOrigin === o && r.mode !== 'mock' && (r.stage === 'response' || r.stage === 'both'))) {
+        if (rules.some((r) => r.apiOrigin === o && r.mode === 'pause' && (r.stage === 'response' || r.stage === 'both'))) {
           patterns.push({ urlPattern: `${o}/*`, requestStage: 'Response' });
         }
       }
@@ -350,6 +352,7 @@ function clearSession() {
   S.catchNext.clear();
   S.netReq.clear();
   S.fulfilled.clear();
+  S.autoTamperResp.clear();
   S.originProbe.clear();
   S.misses = [];
   S.armed = null;
@@ -537,7 +540,7 @@ async function onPaused(p) {
       }).catch(cont);
     }
   }
-  const rule = S.rules.find((r) => (!preflight || r.method === 'OPTIONS') && (r.mode === 'mock' || r.stage !== 'response') && ruleMatches(r, S.armed.origin, method, url));
+  const rule = S.rules.find((r) => (!preflight || r.method === 'OPTIONS') && (r.mode === 'mock' || r.mode === 'tamper' || r.stage !== 'response') && ruleMatches(r, S.armed.origin, method, url));
   if (!rule) return cont();
 
   const u = new URL(url);
@@ -547,11 +550,14 @@ async function onPaused(p) {
   const contentType = getHeader(headers, 'content-type');
   const rec = {
     id: requestId, networkId, stage: 'request', method, url, apiOrigin, appOrigin: S.armed.origin, path: u.pathname,
-    pathTemplate, endpointKey: key, ruleId: rule.id, ruleName: rule.name, headers, contentType, query: parseQuery(url),
-    hasBody: !!request.hasPostData, body: null, isRedirectHop: watchedSnapId !== undefined || !!p.redirectedRequestId,
+    pathTemplate, endpointKey: key, ruleId: rule.id, ruleName: rule.name, ruleMode: rule.mode, headers, contentType, query: parseQuery(url),
+    hasBody: !!request.hasPostData, body: null, bodyReadOnly: false, isRedirectHop: watchedSnapId !== undefined || !!p.redirectedRequestId,
     priorEdits: (networkId && S.hopEdits.get(networkId)) || null,
   };
   if (S.index[key]?.intercept === false) { touchIndex(rec); broadcast(); return cont(); }
+
+  // Tamper rules apply their edits without pausing.
+  if (rule.mode === 'tamper') { touchIndex(rec); return autoTamper(rec, rule, request); }
 
   if (rule.mode === 'mock') {
     touchIndex(rec);
@@ -566,13 +572,15 @@ async function onPaused(p) {
   }
 
   let skip = null;
+  const multipart = /multipart\//i.test(contentType);
   if (request.hasPostData) {
-    if (/multipart\//i.test(contentType)) skip = 'multipart body';
-    else if (!isTextualContentType(contentType)) skip = 'binary body';
+    if (multipart && !S.settings.pauseMultipart) skip = 'multipart body';
+    else if (!multipart && !isTextualContentType(contentType)) skip = 'binary body';
     else if (request.postDataEntries?.length) {
       const d = decodeEntries(request.postDataEntries);
-      if (d.ok) rec.body = d.text; else skip = d.reason;
+      if (d.ok) rec.body = d.text; else if (multipart) { rec.bodyReadOnly = true; } else skip = d.reason;
     } else if (typeof request.postData === 'string') rec.body = request.postData;
+    else if (multipart) rec.bodyReadOnly = true;
     else skip = 'body not available to the debugger (large or streamed)';
   }
   if (skip) {
@@ -580,9 +588,50 @@ async function onPaused(p) {
     broadcast();
     return cont();
   }
+  // Multipart bodies pause so headers can be edited, but the body itself can't be rewritten safely.
+  if (multipart) { rec.bodyReadOnly = true; rec.multipart = true; }
 
   touchIndex(rec);
   holdPaused(rec);
+}
+
+// Applies a tamper rule's request actions and continues, with no UI pause. If the rule also has
+// response actions, the response is intercepted and tampered when it returns.
+async function autoTamper(rec, rule, request) {
+  const t = sanitizeTamper(rule.tamper);
+  const reqActions = t.actions.filter((a) => a.where === 'request');
+  const needResp = t.actions.some((a) => a.where === 'response');
+  const cont = () => send('Fetch.continueRequest', { requestId: rec.id, interceptResponse: needResp }).catch(() => {});
+  let body = null;
+  if (request.hasPostData && reqActions.length) {
+    if (request.postDataEntries?.length) { const d = decodeEntries(request.postDataEntries); if (d.ok) body = d.text; }
+    else if (typeof request.postData === 'string') body = request.postData;
+  }
+  const result = reqActions.length
+    ? applyTamper({ headers: rec.headers, body, url: rec.url }, reqActions, 'request')
+    : { headers: rec.headers, body, url: rec.url, applied: [], errors: [] };
+  if (needResp && rec.networkId) S.autoTamperResp.set(rec.networkId, { ruleId: rule.id, ruleName: rule.name });
+  const params = { requestId: rec.id };
+  if (needResp) params.interceptResponse = true;
+  const headersChanged = !sameHeaders(rec.headers, result.headers);
+  const bodyChanged = body != null && result.body !== body;
+  const queryChanged = result.url !== rec.url;
+  if (headersChanged) params.headers = result.headers.filter((h) => h.name.toLowerCase() !== 'content-length').map((h) => ({ name: h.name.trim(), value: h.value }));
+  if (bodyChanged) params.postData = b64utf8(result.body);
+  if (queryChanged) params.url = result.url;
+  const edited = headersChanged || bodyChanged || queryChanged;
+  const query = parseQuery(result.url);
+  const snap = snapshotOf({ ...rec, query: parseQuery(rec.url) }, edited ? 'forwarded-edited' : 'forwarded-original', result.headers, bodyChanged ? result.body : body, query);
+  snap.auto = true;
+  if (rec.networkId) S.byNetwork.set(rec.networkId, snap);
+  try {
+    if (t.delayMs) await new Promise((r) => setTimeout(r, t.delayMs));
+    if (!S.armed) return;
+    await send('Fetch.continueRequest', params);
+  } catch { return cont(); }
+  if (!needResp) { finish({ ...rec, stage: 'request' }, snap); }
+  if (result.errors.length) notice({ kind: 'skip', text: `${rule.name}: ${result.errors.join('; ')}.` });
+  broadcast();
 }
 
 function holdPaused(rec) {
@@ -614,18 +663,62 @@ async function fulfillMock(rec, { status, headers, body }) {
   return snap;
 }
 
+async function autoTamperResponse(p, rule) {
+  const { requestId, request, networkId } = p;
+  const cont = () => send('Fetch.continueRequest', { requestId }).catch(() => {});
+  const respHeaders = (p.responseHeaders || []).map((h) => ({ name: h.name, value: String(h.value) }));
+  const ct = getHeader(respHeaders, 'content-type');
+  let body = '';
+  if (!/text\/event-stream/i.test(ct) && !(ct && !isTextualContentType(ct))) {
+    try { const r = await send('Fetch.getResponseBody', { requestId }); body = r.base64Encoded ? (decodeEntries([{ bytes: r.body }]).text || '') : r.body; } catch { /* keep '' */ }
+  }
+  const actions = sanitizeTamper(rule.tamper).actions.filter((a) => a.where === 'response');
+  const result = applyTamper({ headers: respHeaders, body, status: p.responseStatusCode }, actions, 'response');
+  const ep = endpointOf(request.method, request.url);
+  const rec = {
+    id: requestId, networkId, stage: 'response', method: request.method, url: request.url, apiOrigin: ep.apiOrigin,
+    appOrigin: S.armed.origin, path: ep.path, pathTemplate: ep.pathTemplate, endpointKey: ep.endpointKey,
+    ruleId: rule.id, ruleName: rule.name, headers: headersToList(request.headers), contentType: getHeader(headersToList(request.headers), 'content-type'),
+    query: parseQuery(request.url), hasBody: false, body: null, status: p.responseStatusCode, statusText: p.responseStatusText || statusPhrase(p.responseStatusCode),
+    respHeaders, respBody: body, respContentType: ct, isRedirectHop: false, priorEdits: null,
+  };
+  touchIndex(rec);
+  const changed = result.status !== p.responseStatusCode || !sameHeaders(respHeaders, result.headers) || result.body !== body;
+  let snap;
+  try {
+    if (changed) {
+      if (rec.networkId) S.fulfilled.add(rec.networkId);
+      await send('Fetch.fulfillRequest', { requestId, responseCode: result.status, responsePhrase: statusPhrase(result.status),
+        responseHeaders: stripResponseFraming(result.headers).map((h) => ({ name: h.name.trim(), value: h.value })), body: b64utf8(result.body ?? '') });
+      snap = responseSnapshotOf(rec, 'response-edited', { status: result.status, headers: result.headers, body: result.body });
+    } else { await cont(); snap = responseSnapshotOf(rec, 'response-original', null); }
+  } catch (e) { snap = { ...responseSnapshotOf(rec, 'expired', null), error: e.message }; }
+  snap.auto = true;
+  finish(rec, snap);
+  if (result.errors.length) notice({ kind: 'skip', text: `${rule.name} (response): ${result.errors.join('; ')}.` });
+  broadcast();
+}
+
 async function onResponsePaused(p) {
   const { requestId, request, networkId } = p;
   const cont = () => send('Fetch.continueRequest', { requestId }).catch(() => {});
   const caught = networkId != null && S.catchNext.delete(networkId);
+  const autoTamper = networkId != null ? S.autoTamperResp.get(networkId) : null;
+  if (autoTamper) S.autoTamperResp.delete(networkId);
   if (!S.interceptOn || p.responseErrorReason || !S.armed) return cont();
   const status = p.responseStatusCode;
   const { url, method } = request;
   const apiOrigin = safeOrigin(url);
   if (!apiOrigin || method === 'OPTIONS' || (status >= 300 && status < 400)) return cont();
+  // A tamper rule that edits the response applies here automatically.
+  if (autoTamper) {
+    const r = S.rules.find((x) => x.id === autoTamper.ruleId);
+    if (r) return autoTamperResponse(p, r);
+    return cont();
+  }
   const rule = caught
     ? S.rules.find((r) => ruleMatches(r, S.armed.origin, method, url)) || { id: null, name: 'Caught from a paused request' }
-    : S.rules.find((r) => r.mode !== 'mock' && (r.stage === 'response' || r.stage === 'both') && ruleMatches(r, S.armed.origin, method, url));
+    : S.rules.find((r) => r.mode === 'pause' && (r.stage === 'response' || r.stage === 'both') && ruleMatches(r, S.armed.origin, method, url));
   if (!rule) return cont();
   const ep = endpointOf(method, url);
   if (!caught && S.index[ep.endpointKey]?.intercept === false) return cont();
@@ -684,7 +777,7 @@ async function decide(id, action, edits = {}) {
       const advanced = !!S.settings.advancedHeaders;
       const wanted = Array.isArray(edits.headers) ? edits.headers.filter((h) => h.name.trim()) : rec.headers;
       const headers = enforceLockedHeaders(rec.headers, wanted, advanced);
-      const out = rec.hasBody ? outgoingBody(rec.body, edits.body) : { body: rec.body, changed: false };
+      const out = rec.hasBody && !rec.bodyReadOnly ? outgoingBody(rec.body, edits.body) : { body: rec.body, changed: false };
       const body = out.body;
       const bodyChanged = out.changed;
       const headersChanged = !sameHeaders(rec.headers, headers);
