@@ -1,0 +1,7 @@
+.DS_Store
+node_modules/
+dist/
+*.pem
+*.crx
+# Built copy of pawse/extension; regenerate with `npm run package`
+pawse-extension-*-webstore/

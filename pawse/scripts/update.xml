@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- Self-hosting only (enterprise-managed Chrome). Replace EXTENSION_ID, the URL and the version on every release. -->
+<gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
+  <app appid='EXTENSION_ID'>
+    <updatecheck codebase='https://tools.example.com/pawse/pawse-1.0.0.crx' version='1.0.0' />
+  </app>
+</gupdate>

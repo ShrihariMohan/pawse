@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pawse test app</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; max-width: 720px; margin: 32px auto; padding: 0 16px; color: #1c2733; }
+  button { margin: 4px 6px 4px 0; padding: 6px 12px; }
+  pre { background: #eef2f5; padding: 12px; border-radius: 6px; white-space: pre-wrap; min-height: 60px; }
+  code { background: #eef2f5; padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<h1>Pawse test app</h1>
+<p>Add a rule in Pawse: app origin <code>http://127.0.0.1:4100</code>, API origin <code>http://127.0.0.1:4200</code>, method Any, path <code>/api/**</code>. Arm this tab, then use the buttons.</p>
+<div>
+  <button data-run="login">Log in (sets cookie)</button>
+  <button data-run="createOrder">POST /api/orders</button>
+  <button data-run="getOrder">GET /api/orders/42</button>
+  <button data-run="updateUser">PUT /api/users/7</button>
+  <button data-run="upload">POST /api/upload (multipart)</button>
+  <button data-run="redirectOut">POST /api/redirect-out</button>
+  <button data-run="redirectIn">POST /api/redirect-in</button>
+  <button data-run="other">GET /other (unmatched)</button>
+</div>
+<pre id="out">Results appear here.</pre>
+<p><a href="http://127.0.0.1:4200/__log" target="_blank">What reached the server</a></p>
+<script>
+const API = 'http://127.0.0.1:4200';
+const opts = (method, body, headers = {}) => ({ method, credentials: 'include', headers, body });
+const calls = {
+  login: () => fetch(API + '/api/login', opts('POST')),
+  createOrder: () => fetch(API + '/api/orders', opts('POST', JSON.stringify({ sku: 'PAW-1', qty: 2, note: 'hello' }), { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token', 'X-Request-Id': 'req-1' })),
+  getOrder: () => fetch(API + '/api/orders/42', opts('GET', undefined, { Authorization: 'Bearer admin-token' })),
+  updateUser: () => fetch(API + '/api/users/7', opts('PUT', JSON.stringify({ name: 'Ada', password: 'hunter2' }), { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' })),
+  upload: () => { const f = new FormData(); f.append('file', new Blob(['abc'], { type: 'text/plain' }), 'a.txt'); return fetch(API + '/api/upload', opts('POST', f)); },
+  redirectOut: () => fetch(API + '/api/redirect-out', opts('POST', JSON.stringify({ a: 1 }), { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' })),
+  redirectIn: () => fetch(API + '/api/redirect-in', opts('POST', JSON.stringify({ sku: 'ORIG', qty: 1 }), { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' })),
+  other: () => fetch(API + '/other', opts('GET')),
+};
+window.run = async (name) => {
+  try { const r = await calls[name](); const t = await r.text(); return { status: r.status, body: t }; }
+  catch (e) { return { error: String(e) }; }
+};
+document.querySelectorAll('[data-run]').forEach((b) => b.addEventListener('click', async () => {
+  const out = document.getElementById('out');
+  out.textContent = `${b.dataset.run}: waiting…`;
+  const r = await window.run(b.dataset.run);
+  out.textContent = `${b.dataset.run}: ${JSON.stringify(r, null, 2)}`;
+}));
+</script>
+</body>
+</html>

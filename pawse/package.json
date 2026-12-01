@@ -1,0 +1,10 @@
+{
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/lib.test.mjs",
+    "test:e2e": "node tests/e2e.mjs",
+    "test-server": "node test-server/server.cjs",
+    "package": "bash scripts/package.sh"
+  }
+}

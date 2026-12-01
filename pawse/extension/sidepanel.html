@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pawse</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header class="top" id="top">
+    <div class="brand">
+      <svg class="paw" id="paw" viewBox="0 0 64 64" aria-hidden="true">
+        <ellipse cx="32" cy="42" rx="14" ry="12"/>
+        <ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/>
+        <ellipse cx="25" cy="16" rx="6" ry="8"/>
+        <ellipse cx="39" cy="16" rx="6" ry="8"/>
+        <ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/>
+      </svg>
+      <span class="wordmark">Pawse</span>
+    </div>
+    <button class="switch" id="masterSwitch" role="switch" aria-checked="true" type="button">
+      <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+      <span class="switch-label" id="masterLabel">Intercept on</span>
+    </button>
+  </header>
+
+  <section class="tabline" id="tabline" aria-live="polite">
+    <div class="tabinfo">
+      <div class="tab-origin" id="tabOrigin">Checking this tab…</div>
+      <div class="tab-rule" id="tabRule"></div>
+    </div>
+    <button class="btn" id="armBtn" type="button">Arm this tab</button>
+  </section>
+
+  <div class="notices" id="notices"></div>
+
+  <nav class="views" role="tablist" aria-label="Pawse views">
+    <button role="tab" id="tab-intercept" aria-controls="view-intercept" aria-selected="true" type="button">Intercept <span class="count" id="pausedCount" hidden></span></button>
+    <button role="tab" id="tab-rules" aria-controls="view-rules" aria-selected="false" type="button">Rules</button>
+    <button role="tab" id="tab-index" aria-controls="view-index" aria-selected="false" type="button">API index</button>
+  </nav>
+
+  <main>
+    <section id="view-intercept" role="tabpanel" aria-labelledby="tab-intercept">
+      <div id="queue" class="queue"></div>
+      <div id="editor" class="editor"></div>
+      <div id="recent" class="queue recent"></div>
+    </section>
+    <section id="view-rules" role="tabpanel" aria-labelledby="tab-rules" hidden></section>
+    <section id="view-index" role="tabpanel" aria-labelledby="tab-index" hidden></section>
+  </main>
+
+  <dialog id="exportDialog" class="export" aria-labelledby="exportTitle">
+    <form method="dialog" class="export-inner" id="exportForm">
+      <h2 id="exportTitle">Copy report</h2>
+      <fieldset class="seg" id="formatSeg"><legend>Format</legend></fieldset>
+      <p class="hint" id="formatHint"></p>
+      <label class="field">Title<input id="exTitle" type="text" autocomplete="off"></label>
+      <div id="exRequestFields">
+        <label class="field">Expected result<textarea id="exExpected" rows="2" placeholder="For example: API returns 401 when Authorization is missing"></textarea></label>
+        <label class="field">Actual result<textarea id="exActual" rows="2"></textarea></label>
+        <label class="check"><input type="checkbox" id="exBody" checked> Include the request body (secret fields are redacted)</label>
+      </div>
+      <label class="field">Notes<textarea id="exNotes" rows="2" placeholder="Optional"></textarea></label>
+      <div class="preview-wrap"><pre id="exPreview" class="preview" tabindex="0" aria-label="Report preview"></pre></div>
+      <div class="row end">
+        <button class="btn ghost" value="close" type="submit">Close</button>
+        <button class="btn" id="exDownload" type="button">Download</button>
+        <button class="btn primary" id="exCopy" type="button">Copy</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>
