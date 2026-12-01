@@ -3,7 +3,7 @@
   "name": "Pawse Interceptor",
   "short_name": "Pawse",
   "version": "1.3.0",
-  "description": "Pause, edit, mock or auto-tamper API requests and responses, replay as another user to find IDOR/BOLA, inspect JWTs, and spot security issues. Local only, collects nothing.",
+  "description": "Pause, edit, mock or auto-tamper API requests and responses, replay as another user to find IDOR/BOLA and spot security issues.",
   "minimum_chrome_version": "118",
   "permissions": [
     "debugger",
