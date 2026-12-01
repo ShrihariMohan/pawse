@@ -2,14 +2,18 @@
 // requests with the DevTools Protocol Fetch domain, and applies one decision per paused request.
 // Nothing here makes network calls of its own.
 import { ruleMatches, safeOrigin, templatePath, endpointKey, compilePath } from './lib/match.js';
-import { headersToList, getHeader, sameHeaders, isTextualContentType, redactHeaders, redactBody } from './lib/headers.js';
+import { headersToList, getHeader, sameHeaders, isTextualContentType, redactHeaders, redactBody, enforceLockedHeaders, stripResponseFraming, isReadOnlyResponseHeader } from './lib/headers.js';
 import { headerChanges, bodyChanges } from './lib/diff.js';
+import { outgoingBody, parseQuery, sameQuery, withQuery, queryChanges, statusPhrase, validStatus } from './lib/body.js';
+import { headerFindings, cookieFindings, bodyFindings, editFindings, splitSetCookie, findingId } from './lib/checks.js';
+import { DEFAULT_SETTINGS, sanitizeSettings, sanitizeMock, mergeIndex, MAX_HISTORY } from './lib/config.js';
 
 const PROTOCOL = '1.3';
 const MAX_COMPLETED = 25;
 const MAX_NOTICES = 15;
 const MAX_INDEX = 1000;
-const DEFAULT_SETTINGS = { timeoutSec: 120, blockOutOfScopeRedirects: true };
+const MAX_FINDINGS = 500;
+const MAX_RESPONSE_BYTES = 2_000_000;
 
 const S = {
   rules: [],
@@ -24,16 +28,24 @@ const S = {
   watch: new Map(), // networkId -> snapshot id, for redirect hops of edited requests
   byNetwork: new Map(), // networkId -> snapshot, waiting for a response status
   hopEdits: new Map(), // networkId -> edits of the previous hop, offered (never auto-applied) on a redirect hop
+  catchNext: new Set(), // networkIds whose response the tester asked to pause ("Forward + catch response")
+  netReq: new Map(), // networkId -> { url, method, hasAuth, endpointKey } for in-scope API calls, for passive checks
+  fulfilled: new Set(), // networkIds Pawse answered or rewrote; passive checks skip them
+  findings: {}, // passive security findings, metadata only
+  history: [], // opt-in saved history (Settings > Save request history), redacted snapshots
+  historyRev: 0,
   timers: new Map(),
   ports: new Set(),
 };
 
 // ---------- Startup ----------
 const ready = (async () => {
-  const local = await chrome.storage.local.get(['rules', 'settings', 'index', 'interceptOn']);
+  const local = await chrome.storage.local.get(['rules', 'settings', 'index', 'interceptOn', 'findings', 'history']);
   S.rules = local.rules || [];
-  S.settings = { ...DEFAULT_SETTINGS, ...(local.settings || {}) };
+  S.settings = sanitizeSettings({ ...DEFAULT_SETTINGS, ...(local.settings || {}) });
   S.index = local.index || {};
+  S.findings = local.findings || {};
+  S.history = S.settings.keepHistory ? local.history || [] : [];
   S.interceptOn = local.interceptOn !== false;
   const sess = await chrome.storage.session.get(['completed', 'armedTabId']);
   S.completed = sess.completed || [];
@@ -56,7 +68,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   let repattern = false;
   if (changes.rules) { S.rules = changes.rules.newValue || []; S.misses = []; repattern = true; }
-  if (changes.settings) S.settings = { ...DEFAULT_SETTINGS, ...(changes.settings.newValue || {}) };
+  if (changes.settings) {
+    S.settings = sanitizeSettings({ ...DEFAULT_SETTINGS, ...(changes.settings.newValue || {}) });
+    repattern = true;
+    // Turning history off deletes what was saved. Settings says so next to the switch.
+    if (!S.settings.keepHistory && S.history.length) { S.history = []; S.historyRev++; chrome.storage.local.remove('history'); }
+  }
   if (repattern) applyPatterns().then(broadcast);
   else broadcast();
 });
@@ -102,7 +119,9 @@ let persistTimer = null;
 function persistSoon() {
   clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
-    chrome.storage.local.set({ index: S.index });
+    const local = { index: S.index, findings: S.findings };
+    if (S.settings.keepHistory) local.history = S.history;
+    chrome.storage.local.set(local);
     chrome.storage.session.set({ completed: S.completed });
   }, 250);
 }
@@ -113,7 +132,15 @@ function applyPatterns() {
   patternChain = patternChain.then(async () => {
     if (!S.armed) return;
     const patterns = [];
-    if (S.interceptOn) for (const o of activeApiOrigins()) patterns.push({ urlPattern: `${o}/*`, requestStage: 'Request' });
+    if (S.interceptOn) {
+      const rules = rulesForApp(S.armed.origin);
+      for (const o of activeApiOrigins()) {
+        patterns.push({ urlPattern: `${o}/*`, requestStage: 'Request' });
+        if (rules.some((r) => r.apiOrigin === o && r.mode !== 'mock' && (r.stage === 'response' || r.stage === 'both'))) {
+          patterns.push({ urlPattern: `${o}/*`, requestStage: 'Response' });
+        }
+      }
+    }
     // While an edited request may still redirect, watch every hop so out-of-scope ones can be blocked.
     if (S.watch.size) patterns.push({ urlPattern: '*', requestStage: 'Request' });
     try {
@@ -151,13 +178,40 @@ function touchIndex(rec) {
 function recordOutcome(snap) {
   const e = S.index[snap.endpointKey];
   if (!e) return;
-  if (['forwarded-edited', 'forwarded-original', 'dropped', 'timeout'].includes(snap.outcome)) {
+  if (['forwarded-edited', 'forwarded-original', 'dropped', 'timeout', 'response-edited', 'response-original', 'mocked'].includes(snap.outcome)) {
     e.tests += 1;
     e.lastTested = snap.decidedAt;
   }
   e.outcomes[snap.outcome] = (e.outcomes[snap.outcome] || 0) + 1;
   e.lastOutcome = snap.outcome;
   persistSoon();
+}
+
+// ---------- Passive findings ----------
+function addFindings(list, ctx) {
+  if (!list.length) return;
+  const now = Date.now();
+  for (const f of list) {
+    const id = findingId(f, ctx.endpointKey);
+    const cur = S.findings[id];
+    if (cur) { cur.count += 1; cur.lastSeen = now; cur.detail = f.detail; cur.samplePath = ctx.path; continue; }
+    S.findings[id] = {
+      id, ...f, endpointKey: ctx.endpointKey, method: ctx.method, apiOrigin: ctx.apiOrigin, appOrigin: S.armed?.origin || '',
+      pathTemplate: ctx.pathTemplate, samplePath: ctx.path, firstSeen: now, lastSeen: now, count: 1, dismissed: false,
+    };
+  }
+  const ids = Object.keys(S.findings);
+  if (ids.length > MAX_FINDINGS) {
+    ids.map((k) => S.findings[k]).sort((a, b) => a.lastSeen - b.lastSeen).slice(0, ids.length - MAX_FINDINGS).forEach((f) => delete S.findings[f.id]);
+  }
+  persistSoon();
+  broadcast();
+}
+
+function endpointOf(method, url) {
+  const u = new URL(url);
+  const pathTemplate = templatePath(u.pathname);
+  return { method, apiOrigin: u.origin, path: u.pathname, pathTemplate, endpointKey: endpointKey(method, u.origin, pathTemplate) };
 }
 
 // ---------- Arm / disarm ----------
@@ -196,9 +250,12 @@ async function arm(tabId) {
   return S.armed;
 }
 
-function snapshotOf(rec, outcome, sentHeaders, sentBody) {
+function snapshotOf(rec, outcome, sentHeaders, sentBody, sentQuery) {
+  if (rec.stage === 'response') return responseSnapshotOf(rec, outcome, null, null, null);
   const ct = rec.contentType;
+  const qc = sentQuery ? queryChanges(rec.query, sentQuery) : [];
   return {
+    stage: 'request', queryChanges: qc, sentUrl: qc.length ? withQuery(rec.url, sentQuery) : null,
     id: rec.id, networkId: rec.networkId, method: rec.method, url: rec.url, apiOrigin: rec.apiOrigin,
     appOrigin: rec.appOrigin, pathTemplate: rec.pathTemplate, endpointKey: rec.endpointKey,
     ruleName: rec.ruleName, contentType: ct, isRedirectHop: rec.isRedirectHop,
@@ -213,12 +270,41 @@ function snapshotOf(rec, outcome, sentHeaders, sentBody) {
   };
 }
 
+// A paused response. status is what the app received; originalStatus is what the API sent.
+function responseSnapshotOf(rec, outcome, sent) {
+  const ct = rec.respContentType;
+  const base = snapshotOf({ ...rec, stage: 'request' }, outcome, null, null, null);
+  const sentHeaders = sent?.headers || null;
+  const sentBody = sent?.body ?? null;
+  return {
+    ...base,
+    stage: 'response',
+    status: sent ? sent.status : rec.status,
+    statusText: sent ? statusPhrase(sent.status) : rec.statusText,
+    originalStatus: rec.status,
+    responseHeaders: redactHeaders(sentHeaders || rec.respHeaders),
+    originalResponseBody: redactBody(rec.respBody, ct),
+    sentResponseBody: sentBody != null ? redactBody(sentBody, ct) : null,
+    responseChanges: sent ? {
+      statusBefore: rec.status, statusAfter: sent.status,
+      headerChanges: headerChanges(rec.respHeaders, sentHeaders).map((h) => (h.sensitive ? { ...h, before: undefined, after: undefined } : h)),
+      bodyChanges: bodyChanges(rec.respBody, sentBody),
+    } : null,
+    originalHeaders: redactHeaders(rec.headers),
+  };
+}
+
 function finish(rec, snap) {
   clearTimeout(S.timers.get(rec.id));
   S.timers.delete(rec.id);
   S.paused.delete(rec.id);
   S.completed.unshift(snap);
   if (S.completed.length > MAX_COMPLETED) S.completed.length = MAX_COMPLETED;
+  if (S.settings.keepHistory) {
+    S.history.unshift(snap);
+    if (S.history.length > MAX_HISTORY) S.history.length = MAX_HISTORY;
+    S.historyRev++;
+  }
   recordOutcome(snap);
   persistSoon();
 }
@@ -260,6 +346,9 @@ function clearSession() {
   S.watch.clear();
   S.byNetwork.clear();
   S.hopEdits.clear();
+  S.catchNext.clear();
+  S.netReq.clear();
+  S.fulfilled.clear();
   S.misses = [];
   S.armed = null;
   chrome.storage.session.remove('armedTabId');
@@ -275,6 +364,8 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   switch (method) {
     case 'Fetch.requestPaused': onPaused(params).catch((e) => console.warn('Pawse paused handler', e)); break;
     case 'Network.responseReceived': onResponse(params); break;
+    case 'Network.responseReceivedExtraInfo': onResponseExtra(params); break;
+    case 'Network.loadingFinished': S.netReq.delete(params.requestId); S.fulfilled.delete(params.requestId); break;
     case 'Network.loadingFailed': onFailed(params); break;
     case 'Network.requestWillBeSent': if (params.redirectResponse) onRedirect(params); else onSent(params); break;
     case 'Page.frameNavigated': if (!params.frame.parentId) disarm('navigation'); break;
@@ -283,9 +374,19 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
 });
 
 function onResponse(p) {
+  passiveHeaderChecks(p);
   const snap = S.byNetwork.get(p.requestId);
   if (!snap) return;
   snap.status = p.response.status;
+  if (S.settings.passiveChecks) {
+    addFindings(editFindings(snap), snap);
+    // The tester changed Origin; did the API trust it?
+    const sentOrigin = getHeader(snap.sentHeaders || [], 'origin');
+    if (sentOrigin && sentOrigin !== snap.appOrigin) {
+      const f = headerFindings({ url: snap.url, status: snap.status, headers: p.response.headers, sentOrigin, appOrigin: snap.appOrigin }).filter((x) => x.check === 'cors-reflected-origin');
+      addFindings(f, snap);
+    }
+  }
   snap.statusText = p.response.statusText || '';
   const e = S.index[snap.endpointKey];
   if (e) e.lastStatus = snap.status;
@@ -296,7 +397,23 @@ function onResponse(p) {
   broadcast();
 }
 
+function passiveHeaderChecks(p) {
+  const req = S.netReq.get(p.requestId);
+  if (!req || !S.settings.passiveChecks || S.fulfilled.has(p.requestId)) return;
+  const f = headerFindings({ url: req.url, status: p.response.status, headers: p.response.headers, requestHadAuth: req.hasAuth })
+    .filter((x) => x.check !== 'cors-reflected-origin');
+  addFindings(f, req);
+}
+
+function onResponseExtra(p) {
+  const req = S.netReq.get(p.requestId);
+  if (!req || !S.settings.passiveChecks || S.fulfilled.has(p.requestId)) return;
+  addFindings(cookieFindings({ url: req.url, setCookies: splitSetCookie(p.headers) }), req);
+}
+
 function onFailed(p) {
+  S.netReq.delete(p.requestId);
+  S.fulfilled.delete(p.requestId);
   const snap = S.byNetwork.get(p.requestId);
   if (snap && !snap.error) snap.error = p.canceled ? 'Cancelled' : p.blockedReason ? `Blocked (${p.blockedReason})` : p.errorText || 'Failed';
   S.byNetwork.delete(p.requestId);
@@ -309,12 +426,18 @@ function onFailed(p) {
 // Explains near misses: an API call from the armed tab that fits a rule's path but not its
 // API origin or method. The usual cause of "nothing pauses" is an origin typo, such as the wrong port.
 function onSent(p) {
-  if (!S.armed || !S.interceptOn) return;
+  if (!S.armed) return;
   if (p.type !== 'XHR' && p.type !== 'Fetch') return;
   const { url, method } = p.request;
   if (method === 'OPTIONS') return;
   const origin = safeOrigin(url);
   if (!origin) return;
+  if (activeApiOrigins().includes(origin)) {
+    if (S.netReq.size > 300) S.netReq.delete(S.netReq.keys().next().value);
+    const hasAuth = Object.keys(p.request.headers || {}).some((k) => k.toLowerCase() === 'authorization');
+    S.netReq.set(p.requestId, { url, hasAuth, ...endpointOf(method, url) });
+  }
+  if (!S.interceptOn) return;
   const rules = rulesForApp(S.armed.origin);
   if (!rules.length || rules.some((r) => ruleMatches(r, S.armed.origin, method, url))) return;
   const path = new URL(url).pathname;
@@ -347,6 +470,7 @@ function unwatch(networkId) {
 }
 
 async function onPaused(p) {
+  if (p.responseStatusCode !== undefined || p.responseErrorReason) return onResponsePaused(p);
   const { requestId, request, networkId } = p;
   const cont = () => send('Fetch.continueRequest', { requestId }).catch(() => {});
   const url = request.url;
@@ -375,7 +499,26 @@ async function onPaused(p) {
   // Chrome's Fetch domain also pauses CORS preflights. They belong to the browser, not the app, so they
   // pass through unless a rule names OPTIONS explicitly. The real request is paused right after.
   const preflight = method === 'OPTIONS' && Object.keys(request.headers || {}).some((k) => k.toLowerCase() === 'access-control-request-method');
-  const rule = S.rules.find((r) => (!preflight || r.method === 'OPTIONS') && ruleMatches(r, S.armed.origin, method, url));
+  if (preflight) {
+    // A mocked API may not exist yet, so Pawse answers the preflight for mock rules itself.
+    const hdr = headersToList(request.headers);
+    const realMethod = getHeader(hdr, 'access-control-request-method');
+    const mockRule = S.rules.find((r) => r.mode === 'mock' && ruleMatches(r, S.armed.origin, realMethod, url));
+    if (mockRule && S.index[endpointOf(realMethod, url).endpointKey]?.intercept !== false) {
+      S.fulfilled.add(networkId);
+      return send('Fetch.fulfillRequest', {
+        requestId, responseCode: 204, responsePhrase: 'No Content',
+        responseHeaders: [
+          { name: 'Access-Control-Allow-Origin', value: S.armed.origin },
+          { name: 'Access-Control-Allow-Credentials', value: 'true' },
+          { name: 'Access-Control-Allow-Methods', value: realMethod || 'GET' },
+          { name: 'Access-Control-Allow-Headers', value: getHeader(hdr, 'access-control-request-headers') || '*' },
+          { name: 'Access-Control-Max-Age', value: '0' },
+        ],
+      }).catch(cont);
+    }
+  }
+  const rule = S.rules.find((r) => (!preflight || r.method === 'OPTIONS') && (r.mode === 'mock' || r.stage !== 'response') && ruleMatches(r, S.armed.origin, method, url));
   if (!rule) return cont();
 
   const u = new URL(url);
@@ -384,12 +527,24 @@ async function onPaused(p) {
   const headers = headersToList(request.headers);
   const contentType = getHeader(headers, 'content-type');
   const rec = {
-    id: requestId, networkId, method, url, apiOrigin, appOrigin: S.armed.origin, path: u.pathname,
-    pathTemplate, endpointKey: key, ruleId: rule.id, ruleName: rule.name, headers, contentType,
+    id: requestId, networkId, stage: 'request', method, url, apiOrigin, appOrigin: S.armed.origin, path: u.pathname,
+    pathTemplate, endpointKey: key, ruleId: rule.id, ruleName: rule.name, headers, contentType, query: parseQuery(url),
     hasBody: !!request.hasPostData, body: null, isRedirectHop: watchedSnapId !== undefined || !!p.redirectedRequestId,
     priorEdits: (networkId && S.hopEdits.get(networkId)) || null,
   };
   if (S.index[key]?.intercept === false) { touchIndex(rec); broadcast(); return cont(); }
+
+  if (rule.mode === 'mock') {
+    touchIndex(rec);
+    const mock = sanitizeMock(rule.mock);
+    rec.pausedAt = Date.now();
+    if (mock.delayMs) await new Promise((r) => setTimeout(r, mock.delayMs));
+    if (!S.armed) return;
+    const snap = await fulfillMock(rec, { status: mock.status, headers: [{ name: 'Content-Type', value: mock.contentType }], body: mock.body });
+    finish(rec, snap);
+    broadcast();
+    return;
+  }
 
   let skip = null;
   if (request.hasPostData) {
@@ -408,11 +563,86 @@ async function onPaused(p) {
   }
 
   touchIndex(rec);
+  holdPaused(rec);
+}
+
+function holdPaused(rec) {
   const now = Date.now();
   Object.assign(rec, { pausedAt: now, deadline: now + S.settings.timeoutSec * 1000, state: 'paused', draft: null });
-  S.paused.set(requestId, rec);
-  S.timers.set(requestId, setTimeout(() => decide(requestId, 'timeout').catch(() => {}), S.settings.timeoutSec * 1000));
+  S.paused.set(rec.id, rec);
+  S.timers.set(rec.id, setTimeout(() => decide(rec.id, 'timeout').catch(() => {}), S.settings.timeoutSec * 1000));
   broadcast();
+}
+
+// Answers a request with a made-up response. The API is never contacted.
+async function fulfillMock(rec, { status, headers, body }) {
+  const code = validStatus(status) || 200;
+  const list = stripResponseFraming(headers || []).filter((h) => h.name.trim());
+  // The app reads the API cross-origin, so the mock needs CORS headers the browser will accept.
+  if (rec.apiOrigin !== rec.appOrigin) {
+    if (!getHeader(list, 'access-control-allow-origin')) list.push({ name: 'Access-Control-Allow-Origin', value: rec.appOrigin });
+    if (!getHeader(list, 'access-control-allow-credentials')) list.push({ name: 'Access-Control-Allow-Credentials', value: 'true' });
+  }
+  const ct = getHeader(list, 'content-type');
+  const base = snapshotOf(rec, 'mocked', null, null, null);
+  const snap = { ...base, status: code, statusText: statusPhrase(code), responseHeaders: redactHeaders(list), sentResponseBody: redactBody(body ?? '', ct) };
+  try {
+    if (rec.networkId) S.fulfilled.add(rec.networkId);
+    await send('Fetch.fulfillRequest', { requestId: rec.id, responseCode: code, responsePhrase: statusPhrase(code), responseHeaders: list, body: b64utf8(body ?? '') });
+  } catch (e) {
+    return { ...base, outcome: 'expired', error: `Chrome no longer holds this request (${e.message}).` };
+  }
+  return snap;
+}
+
+async function onResponsePaused(p) {
+  const { requestId, request, networkId } = p;
+  const cont = () => send('Fetch.continueRequest', { requestId }).catch(() => {});
+  const caught = networkId != null && S.catchNext.delete(networkId);
+  if (!S.interceptOn || p.responseErrorReason || !S.armed) return cont();
+  const status = p.responseStatusCode;
+  const { url, method } = request;
+  const apiOrigin = safeOrigin(url);
+  if (!apiOrigin || method === 'OPTIONS' || (status >= 300 && status < 400)) return cont();
+  const rule = caught
+    ? S.rules.find((r) => ruleMatches(r, S.armed.origin, method, url)) || { id: null, name: 'Caught from a paused request' }
+    : S.rules.find((r) => r.mode !== 'mock' && (r.stage === 'response' || r.stage === 'both') && ruleMatches(r, S.armed.origin, method, url));
+  if (!rule) return cont();
+  const ep = endpointOf(method, url);
+  if (!caught && S.index[ep.endpointKey]?.intercept === false) return cont();
+
+  const respHeaders = (p.responseHeaders || []).map((h) => ({ name: h.name, value: String(h.value) }));
+  const ct = getHeader(respHeaders, 'content-type');
+  let skip = null;
+  let body = '';
+  if (/text\/event-stream/i.test(ct)) skip = 'streamed response';
+  else if (ct && !isTextualContentType(ct)) skip = 'binary response';
+  else {
+    try {
+      const r = await send('Fetch.getResponseBody', { requestId });
+      if (r.base64Encoded) {
+        const d = decodeEntries([{ bytes: r.body }]);
+        if (d.ok) body = d.text; else skip = d.reason.replace('body', 'response');
+      } else body = r.body;
+      if (body.length > MAX_RESPONSE_BYTES) skip = 'response larger than 2 MB';
+    } catch { skip = 'response body not available to the debugger'; }
+  }
+  if (skip) {
+    notice({ kind: 'skip', text: `Passed the ${status} response of ${method} ${ep.path} through unchanged: ${skip}.` });
+    broadcast();
+    return cont();
+  }
+  const reqHeaders = headersToList(request.headers);
+  const rec = {
+    id: requestId, networkId, stage: 'response', method, url, apiOrigin, appOrigin: S.armed.origin, path: ep.path,
+    pathTemplate: ep.pathTemplate, endpointKey: ep.endpointKey, ruleId: rule.id, ruleName: rule.name,
+    headers: reqHeaders, contentType: getHeader(reqHeaders, 'content-type'), query: parseQuery(url), hasBody: false, body: null,
+    status, statusText: p.responseStatusText || statusPhrase(status), respHeaders, respBody: body, respContentType: ct,
+    isRedirectHop: false, priorEdits: null,
+  };
+  touchIndex(rec);
+  if (S.settings.passiveChecks) addFindings(bodyFindings({ body, contentType: ct }), rec);
+  holdPaused(rec);
 }
 
 // ---------- Decisions ----------
@@ -425,21 +655,31 @@ async function decide(id, action, edits = {}) {
 
   let snap;
   try {
-    if (action === 'drop') {
+    if (rec.stage === 'response') snap = await decideResponse(rec, action, edits);
+    else if (action === 'drop') {
       snap = snapshotOf(rec, 'dropped', null, null);
       await send('Fetch.failRequest', { requestId: id, errorReason: 'Aborted' });
+    } else if (action === 'mock') {
+      snap = await fulfillMock(rec, edits.mock || {});
     } else if (action === 'forward') {
-      const headers = Array.isArray(edits.headers) ? edits.headers.filter((h) => h.name.trim()) : rec.headers;
-      const body = typeof edits.body === 'string' && rec.hasBody ? edits.body : rec.body;
-      const bodyChanged = rec.hasBody && body !== rec.body;
+      const advanced = !!S.settings.advancedHeaders;
+      const wanted = Array.isArray(edits.headers) ? edits.headers.filter((h) => h.name.trim()) : rec.headers;
+      const headers = enforceLockedHeaders(rec.headers, wanted, advanced);
+      const out = rec.hasBody ? outgoingBody(rec.body, edits.body) : { body: rec.body, changed: false };
+      const body = out.body;
+      const bodyChanged = out.changed;
       const headersChanged = !sameHeaders(rec.headers, headers);
+      const query = Array.isArray(edits.query) ? edits.query.filter((q) => q.name !== '') : rec.query;
+      const queryChanged = !sameQuery(rec.query, query);
       const params = { requestId: id };
       if (bodyChanged) params.postData = b64utf8(body);
       // Overrides replace the whole header list, so send every header. Chrome sets Content-Length.
       if (headersChanged) params.headers = headers.filter((h) => h.name.toLowerCase() !== 'content-length').map((h) => ({ name: h.name.trim(), value: h.value }));
-      const edited = bodyChanged || headersChanged;
+      if (queryChanged) params.url = withQuery(rec.url, query);
+      if (edits.catchResponse && rec.networkId) { params.interceptResponse = true; S.catchNext.add(rec.networkId); }
+      const edited = bodyChanged || headersChanged || queryChanged;
       if (edited && rec.networkId) S.hopEdits.set(rec.networkId, { headerChanges: headerChanges(rec.headers, headers), body: bodyChanged ? body : null });
-      snap = snapshotOf(rec, edited ? 'forwarded-edited' : 'forwarded-original', headers, body);
+      snap = snapshotOf(rec, edited ? 'forwarded-edited' : 'forwarded-original', headers, body, query);
       if (rec.networkId) S.byNetwork.set(rec.networkId, snap);
       if (edited && S.settings.blockOutOfScopeRedirects && rec.networkId) {
         S.watch.set(rec.networkId, snap.id);
@@ -450,15 +690,46 @@ async function decide(id, action, edits = {}) {
       // 'original' and 'timeout' both release the request exactly as the app sent it.
       snap = snapshotOf(rec, action === 'timeout' ? 'timeout' : 'forwarded-original', rec.headers, rec.body);
       if (rec.networkId) S.byNetwork.set(rec.networkId, snap);
-      await send('Fetch.continueRequest', { requestId: id });
+      const params = { requestId: id };
+      if (action === 'original' && edits.catchResponse && rec.networkId) { params.interceptResponse = true; S.catchNext.add(rec.networkId); }
+      await send('Fetch.continueRequest', params);
     }
   } catch (e) {
     snap = { ...snapshotOf(rec, 'expired', null, null), error: `Chrome no longer holds this request (${e.message}).` };
-    if (rec.networkId) { S.byNetwork.delete(rec.networkId); unwatch(rec.networkId); }
+    if (rec.networkId) { S.byNetwork.delete(rec.networkId); unwatch(rec.networkId); S.catchNext.delete(rec.networkId); }
   }
   finish(rec, snap);
   broadcast();
   return snap;
+}
+
+async function decideResponse(rec, action, edits) {
+  const id = rec.id;
+  if (action === 'drop') {
+    const snap = responseSnapshotOf(rec, 'dropped', null);
+    await send('Fetch.failRequest', { requestId: id, errorReason: 'Aborted' });
+    return snap;
+  }
+  if (action === 'forward') {
+    const advanced = !!S.settings.advancedHeaders;
+    const status = validStatus(edits.status) || rec.status;
+    const wanted = Array.isArray(edits.headers) ? edits.headers.filter((h) => h.name.trim()) : rec.respHeaders;
+    const locked = (h) => isReadOnlyResponseHeader(h.name, advanced);
+    const headers = [...rec.respHeaders.filter(locked), ...wanted.filter((h) => !locked(h))];
+    const out = outgoingBody(rec.respBody, edits.body);
+    const changed = status !== rec.status || !sameHeaders(rec.respHeaders, headers) || out.changed;
+    if (changed) {
+      const sent = { status, headers: stripResponseFraming(headers), body: out.body };
+      if (rec.networkId) S.fulfilled.add(rec.networkId);
+      await send('Fetch.fulfillRequest', {
+        requestId: id, responseCode: status, responsePhrase: statusPhrase(status),
+        responseHeaders: sent.headers.map((h) => ({ name: h.name.trim(), value: h.value })), body: b64utf8(out.body ?? ''),
+      });
+      return responseSnapshotOf(rec, 'response-edited', sent);
+    }
+  }
+  await send('Fetch.continueRequest', { requestId: id });
+  return responseSnapshotOf(rec, action === 'timeout' ? 'timeout' : 'response-original', null);
 }
 
 async function setIntercept(on) {
@@ -520,6 +791,9 @@ function publicState() {
     rules: S.rules,
     settings: S.settings,
     index: S.index,
+    findings: S.findings,
+    historyCount: S.history.length,
+    historyRev: S.historyRev,
     activeApiOrigins: activeApiOrigins(),
   };
 }
@@ -557,6 +831,35 @@ const handlers = {
   clearHistory: async () => { S.completed = []; S.notices = []; persistSoon(); broadcast(); },
   dismissNotices: async () => { S.notices = []; broadcast(); },
   clearMisses: async () => { S.misses = []; broadcast(); },
+  // Saved history (opt-in) and findings, used by the Workspace and Settings pages.
+  getHistory: async () => (S.settings.keepHistory ? S.history : S.completed),
+  clearSavedHistory: async () => { S.history = []; S.historyRev++; await chrome.storage.local.remove('history'); broadcast(); },
+  findingUpdate: async ({ id, patch }) => {
+    const f = S.findings[id];
+    if (!f) throw new Error('That finding is no longer listed.');
+    if ('dismissed' in patch) f.dismissed = !!patch.dismissed;
+    persistSoon();
+    broadcast();
+    return f;
+  },
+  findingsClear: async () => { S.findings = {}; persistSoon(); broadcast(); },
+  indexImport: async ({ entries }) => {
+    const { index, added } = mergeIndex(S.index, entries || []);
+    S.index = index;
+    persistSoon();
+    broadcast();
+    return { added };
+  },
+  // Settings > Delete all Pawse data. Disarms, then removes everything Pawse stored in this profile.
+  wipeAll: async () => {
+    await disarm('user');
+    clearTimeout(persistTimer);
+    await chrome.storage.local.clear();
+    await chrome.storage.session.clear();
+    Object.assign(S, { rules: [], settings: { ...DEFAULT_SETTINGS }, index: {}, findings: {}, history: [], completed: [], notices: [], misses: [], interceptOn: true });
+    S.historyRev++;
+    broadcast();
+  },
 };
 
 chrome.runtime.onConnect.addListener((port) => {
