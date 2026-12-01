@@ -6,7 +6,7 @@ import { headersToList, getHeader, sameHeaders, isTextualContentType, redactHead
 import { headerChanges, bodyChanges } from './lib/diff.js';
 import { outgoingBody, parseQuery, sameQuery, withQuery, queryChanges, statusPhrase, validStatus } from './lib/body.js';
 import { headerFindings, cookieFindings, bodyFindings, editFindings, splitSetCookie, findingId } from './lib/checks.js';
-import { DEFAULT_SETTINGS, sanitizeSettings, sanitizeMock, sanitizeTamper, sanitizeProfiles, mergeIndex, MAX_HISTORY } from './lib/config.js';
+import { DEFAULT_SETTINGS, sanitizeSettings, sanitizeMock, sanitizeTamper, sanitizeProfile, sanitizeProfiles, MAX_PROFILES, mergeIndex, MAX_HISTORY } from './lib/config.js';
 import { applyTamper } from './lib/tamper.js';
 import { endpointsToIndex } from './lib/openapi.js';
 
@@ -1045,6 +1045,21 @@ const handlers = {
     return f;
   },
   findingsClear: async () => { S.findings = {}; persistSoon(); broadcast(); },
+  profileSave: async ({ profile }) => {
+    const cur = profile.id ? S.profiles.find((p) => p.id === profile.id) : null;
+    // A header flagged keep:true (blank on edit) keeps its stored value.
+    const headers = (profile.headers || []).map((hd) => {
+      if (hd.keep) { const had = cur?.headers.find((x) => x.name.toLowerCase() === hd.name.toLowerCase()); return { name: hd.name, value: had ? had.value : '' }; }
+      return { name: hd.name, value: hd.value };
+    });
+    const clean = sanitizeProfile({ ...profile, id: cur?.id, createdAt: cur?.createdAt, headers }, { keepId: !!cur });
+    if (!clean) throw new Error('A profile needs a name.');
+    const list = cur ? S.profiles.map((p) => (p.id === cur.id ? clean : p)) : [...S.profiles, clean];
+    if (list.length > MAX_PROFILES) throw new Error(`At most ${MAX_PROFILES} profiles.`);
+    await chrome.storage.local.set({ profiles: list });
+    return { ok: true };
+  },
+  profileDelete: async ({ id }) => { await chrome.storage.local.set({ profiles: S.profiles.filter((p) => p.id !== id) }); return { ok: true }; },
   indexImport: async ({ entries }) => {
     const { index, added } = mergeIndex(S.index, entries || []);
     S.index = index;

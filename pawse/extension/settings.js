@@ -1,14 +1,14 @@
 // Pawse settings page. Settings and rules are written to chrome.storage.local, which the service
 // worker watches; history, findings, index imports and Delete all go through the worker.
 import { h, $, toast, connectWorker, download, pickFile, stamp, switchEl } from './lib/ui.js';
-import { DEFAULT_SETTINGS, sanitizeSettings, exportRulesFile, exportSettingsFile, parseImport, mergeRules, MAX_HISTORY } from './lib/config.js';
+import { DEFAULT_SETTINGS, sanitizeSettings, exportRulesFile, exportSettingsFile, parseImport, mergeRules, MAX_HISTORY, sanitizeProfile, sanitizeProfiles, MAX_PROFILES } from './lib/config.js';
 
 let state = null;
 let sig = '';
 let includeIndex = false;
 const call = connectWorker((s) => {
   state = s;
-  const next = JSON.stringify([s.settings, s.rules, s.historyCount, Object.keys(s.index).length, Object.keys(s.findings || {}).length, !!s.armed]);
+  const next = JSON.stringify([s.settings, s.rules, s.historyCount, Object.keys(s.index).length, Object.keys(s.findings || {}).length, !!s.armed, s.profiles]);
   if (next === sig) return;
   sig = next;
   render();
@@ -53,7 +53,7 @@ function render() {
     ae.addEventListener('blur', () => { sig = ''; render(); }, { once: true });
     return;
   }
-  main.replaceChildren(privacySection(), interceptionSection(), headersSection(), toolsSection(), rulesSection(), backupSection(), workspaceSection());
+  main.replaceChildren(privacySection(), interceptionSection(), headersSection(), toolsSection(), profilesSection(), rulesSection(), backupSection(), workspaceSection());
   window.scrollTo(0, y);
 }
 
@@ -106,7 +106,9 @@ function interceptionSection() {
     toggleRow('autoFormat', 'Format JSON bodies and query parameters automatically',
       'Bodies open indented and query strings open as a table. If you only change whitespace, Pawse still sends the original bytes, so signed payloads stay valid.', 'JSON opens formatted.', 'Bodies open exactly as sent.'),
     toggleRow('passiveChecks', 'Run passive security checks',
-      'Checks responses your app already receives from your rules’ API origins for CORS, cookie and header problems, card numbers, stack traces and database errors. No extra requests are sent.', 'Passive checks are on.', 'Passive checks are off.'));
+      'Checks responses your app already receives from your rules’ API origins for CORS, cookie and header problems, card numbers, stack traces and database errors. No extra requests are sent.', 'Passive checks are on.', 'Passive checks are off.'),
+    toggleRow('rearmOnReload', 'Stay armed when the page reloads',
+      'Normally any top-level navigation disarms the tab. With this on, reloading the same origin (or navigating within it) keeps the tab armed, so you don’t have to re-arm after every reload. Navigating to a different origin still disarms.', 'Same-origin reloads keep the tab armed.', 'Any navigation disarms the tab.'));
 }
 
 // ---------- Headers ----------
@@ -132,6 +134,63 @@ function toolsSection() {
       h('div', { class: 'prow-title', text: 'Boundary-value snippets, JWT inspector, Copy as cURL / fetch' }),
       h('div', { class: 'prow-help', text: 'Always available on a paused request from the side panel: insert test values (empty, 0, -1, huge numbers, 10k strings, unicode, injection probes) into a JSON field, decode and re-sign a JWT in a header or body, or copy the request as a cURL or fetch command. Nothing to switch on.' })),
       h('div', { class: 'prow-control' }, h('span', { class: 'pill ok', text: 'On' }))));
+}
+
+// ---------- Auth profiles ----------
+let editProfile = null;
+function profilesSection() {
+  const profiles = state.profiles || [];
+  const rows = profiles.length ? h('div', { class: 'cards' }, profiles.map((p) => h('div', { class: 'card' },
+    h('div', { class: 'card-top' },
+      p.color ? h('span', { class: 'swatch', style: `background:${p.color}` }) : null,
+      h('span', { class: 'card-name', text: p.name }),
+      p.expectForbidden ? h('span', { class: 'pill tamper', text: 'Should be denied' }) : null,
+      h('button', { class: 'btn tiny ghost', type: 'button', text: 'Edit', onclick: () => { editProfile = { ...p, headers: p.headers.map((x) => ({ ...x, value: '' })), _edit: true }; sig = ''; render(); } }),
+      h('button', { class: 'btn tiny ghost', type: 'button', text: 'Delete', onclick: async () => { if (confirm(`Delete the profile ${p.name}?`)) { try { await call('profileDelete', { id: p.id }); toast('Profile deleted.'); } catch (e) { toast(e.message); } } } })),
+    h('div', { class: 'prow-help', text: p.headers.length ? `${p.headers.length} header override${p.headers.length === 1 ? '' : 's'}: ${p.headers.map((x) => x.name).join(', ')}` : 'No headers yet.' })))) : h('div', { class: 'empty' }, h('strong', { text: 'No profiles yet' }), 'Add one for each identity you test as.');
+  return section('profiles', 'Auth profiles (Replay as…)', 'Named sets of request-header overrides — a token for User A, for User B, for an admin, for no auth. Replay a captured request as any profile from the Workspace to test for IDOR/BOLA (one user reaching another’s data). The header values are secrets kept only on this device; Pawse never shows them back or sends them anywhere on its own.',
+    editProfile ? profileForm() : null,
+    rows,
+    editProfile ? null : h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', text: 'Add profile', disabled: profiles.length >= MAX_PROFILES, onclick: () => { editProfile = { name: '', color: '', expectForbidden: false, headers: [{ name: 'Authorization', value: '' }], _edit: false }; sig = ''; render(); } })));
+}
+
+function profileForm() {
+  const f = editProfile;
+  const existing = f._edit;
+  const hdrs = h('div', { class: 'hdr-list' });
+  const drawHdrs = () => {
+    hdrs.replaceChildren(...f.headers.map((hd, i) => h('div', { class: 'hdr' },
+      h('input', { value: hd.name, placeholder: 'Header name', oninput: (e) => { hd.name = e.target.value; } }),
+      h('input', { type: 'password', autocomplete: 'off', value: hd.value, placeholder: existing ? 'Leave blank to keep the saved value' : 'Value (e.g. Bearer …)', oninput: (e) => { hd.value = e.target.value; } }),
+      h('button', { class: 'icon-btn remove', type: 'button', text: 'Remove', onclick: () => { f.headers.splice(i, 1); drawHdrs(); } }))));
+  };
+  drawHdrs();
+  return h('form', { class: 'form', onsubmit: (e) => { e.preventDefault(); submitProfile(); } },
+    h('h3', { text: existing ? 'Edit profile' : 'New profile' }),
+    h('div', { class: 'two wide' },
+      h('label', { class: 'field' }, 'Name', h('input', { value: f.name, placeholder: 'User B', oninput: (e) => { f.name = e.target.value; } })),
+      h('label', { class: 'field' }, 'Colour', h('input', { type: 'color', value: f.color || '#2fc495', oninput: (e) => { f.color = e.target.value; } }))),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.expectForbidden, onchange: (e) => { f.expectForbidden = e.target.checked; } }),
+      'This identity should be denied. Flag a high finding if a replay as this profile still gets a 2xx (likely IDOR/BOLA).'),
+    h('div', { class: 'field' }, 'Header overrides', hdrs,
+      h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { class: 'btn tiny', type: 'button', text: 'Add header', onclick: () => { f.headers.push({ name: '', value: '' }); drawHdrs(); } }))),
+    existing ? h('p', { class: 'prow-help', text: 'Values left blank keep what’s already saved.' }) : null,
+    h('div', { class: 'row end' },
+      h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: () => { editProfile = null; sig = ''; render(); } }),
+      h('button', { class: 'btn primary', type: 'submit', text: existing ? 'Save profile' : 'Add profile' })));
+}
+
+async function submitProfile() {
+  const f = editProfile;
+  if (!f.name.trim()) return toast('Give the profile a name.');
+  const headers = f.headers.filter((hd) => hd.name.trim())
+    // On edit, a blank value means "keep the stored value" for an existing header.
+    .map((hd) => ({ name: hd.name.trim(), value: hd.value, keep: f._edit && hd.value === '' }));
+  try {
+    await call('profileSave', { profile: { id: f._edit ? f.id : undefined, name: f.name.trim(), color: f.color, expectForbidden: f.expectForbidden, headers } });
+    editProfile = null; sig = ''; render();
+    toast(f._edit ? 'Profile saved.' : 'Profile added.');
+  } catch (e) { toast(e.message); }
 }
 
 // ---------- Rules ----------

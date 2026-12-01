@@ -2,6 +2,10 @@
 // Same data source as the side panel (the service worker and this profile's storage). Nothing leaves the browser.
 import { h, $, toast, connectWorker, download, stamp, switchEl } from './lib/ui.js';
 import { FORMATS, OUTCOME_LABEL, buildIndexSummary, buildFindingsReport, buildRequestReport, responseLabel } from './lib/export.js';
+import { buildHar } from './lib/har.js';
+import { parseOpenApi, coverage } from './lib/openapi.js';
+import { prettyJson } from './lib/body.js';
+import { pickFile } from './lib/ui.js';
 
 const ui = {
   tab: 'apis',
@@ -14,11 +18,20 @@ const ui = {
   historyRev: -1,
   selected: null,
   format: 'markdown',
+  rep: null, // Repeater draft: { method, url, headers:[], body, profileIds:Set, results:[] }
+  shot: null, // last captured screenshot data URL
+  coverageOrigin: '',
 };
+
+// If the side panel sent a request to replay, open the Repeater with it.
+chrome.storage.session.get('repeaterSeed').then(({ repeaterSeed }) => {
+  if (repeaterSeed?.req && Date.now() - (repeaterSeed.at || 0) < 60000) { chrome.storage.session.remove('repeaterSeed'); if (ui.state) openRepeater(repeaterSeed.req); else ui._pendingSeed = repeaterSeed.req; }
+});
 
 const call = connectWorker((s) => {
   ui.state = s;
   if (s.historyRev !== ui.historyRev) loadHistory();
+  if (ui._pendingSeed) { const r = ui._pendingSeed; ui._pendingSeed = null; openRepeater(r); return; }
   render();
 });
 
@@ -40,6 +53,7 @@ const ago = (ts) => {
 const fmtDate = (ts) => (ts ? new Date(ts).toLocaleString() : '');
 const SEV = { high: 0, medium: 1, low: 2, info: 3 };
 const ext = () => (ui.format === 'markdown' ? 'md' : 'txt');
+const pathOf = (url) => { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
 
 // ---------- Header ----------
 for (const f of FORMATS) $('format').append(h('option', { value: f.id, text: f.label }));
@@ -49,12 +63,15 @@ chrome.storage.local.get('exportFormat').then(({ exportFormat }) => {
 });
 $('format').addEventListener('change', (e) => { ui.format = e.target.value; chrome.storage.local.set({ exportFormat: ui.format }); render(true); });
 $('openSettings').addEventListener('click', () => chrome.runtime.openOptionsPage());
-for (const t of ['apis', 'findings', 'history']) {
-  $(`wt-${t}`).addEventListener('click', () => {
-    ui.tab = t;
-    for (const x of ['apis', 'findings', 'history']) $(`wt-${x}`).setAttribute('aria-selected', String(x === t));
-    render(true);
-  });
+const TABS = ['apis', 'findings', 'history', 'repeater'];
+for (const t of TABS) {
+  $(`wt-${t}`).addEventListener('click', () => { ui.tab = t; for (const x of TABS) $(`wt-${x}`).setAttribute('aria-selected', String(x === t)); render(true); });
+}
+function openRepeater(req) {
+  ui.rep = { method: req.method || 'GET', url: req.url || '', headers: (req.headers || []).map((x) => ({ ...x })), body: req.body ?? '', profileIds: new Set(), running: false, results: [] };
+  ui.tab = 'repeater';
+  for (const x of TABS) $(`wt-${x}`).setAttribute('aria-selected', String(x === 'repeater'));
+  render(true);
 }
 
 async function copy(text, what) {
@@ -86,7 +103,7 @@ function render(force = false) {
   if (!force && view.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
   if (!ui.state) return;
   const y = window.scrollY;
-  view.replaceChildren(...(ui.tab === 'apis' ? apisView() : ui.tab === 'findings' ? findingsView() : historyView()).filter(Boolean));
+  view.replaceChildren(...(ui.tab === 'apis' ? apisView() : ui.tab === 'findings' ? findingsView() : ui.tab === 'repeater' ? repeaterView() : historyView()).filter(Boolean));
   window.scrollTo(0, y);
 }
 
@@ -105,7 +122,7 @@ function apiRows() {
   const f = ui.apiFilter;
   const nf = findingsByEndpoint();
   const rows = Object.values(ui.state.index)
-    .filter((e) => f === 'all' || (f === 'starred' && e.starred) || (f === 'off' && e.intercept === false) || (f === 'untested' && !e.tests) || (f === 'findings' && nf[e.key]))
+    .filter((e) => f === 'all' || (f === 'starred' && e.starred) || (f === 'off' && e.intercept === false) || (f === 'untested' && !e.tests) || (f === 'findings' && nf[e.key]) || (f === 'spec' && e.fromSpec))
     .filter((e) => !q || `${e.method} ${e.pathTemplate} ${e.apiOrigin} ${e.appOrigin} ${e.notes}`.toLowerCase().includes(q));
   const { key, dir } = ui.sort;
   const val = (e) => ({ path: e.pathTemplate, method: e.method, tests: e.tests || 0, status: e.lastStatus || 0, findings: nf[e.key] || 0, last: e.lastTested || e.lastSeen || 0 }[key]);
@@ -130,12 +147,16 @@ function apisView() {
   const rows = apiRows();
   const toolbar = h('div', { class: 'toolbar' },
     searchBox('apis', 'Search method, path, origin or notes'),
+    h('button', { class: 'btn', type: 'button', text: 'Import OpenAPI', onclick: importOpenApi }),
     h('button', { class: 'btn primary', type: 'button', text: 'Copy summary', onclick: () => rows.length ? copy(buildIndexSummary(rows, {}, ui.format).text, `${rows.length} APIs`) : toast('Nothing to copy.') }),
     h('button', { class: 'btn', type: 'button', text: 'Download', onclick: () => rows.length && download(`pawse-api-summary-${stamp()}.${ext()}`, buildIndexSummary(rows, {}, ui.format).text, 'text/plain') }),
     h('button', { class: 'btn', type: 'button', text: 'Download CSV', onclick: () => rows.length && download(`pawse-apis-${stamp()}.csv`, apisCsv(rows, nf), 'text/csv') }));
   const filters = chips([['all', 'All', all.length], ['starred', 'Starred', all.filter((e) => e.starred).length], ['untested', 'Not tested', all.filter((e) => !e.tests).length],
-    ['off', 'Not pausing', all.filter((e) => e.intercept === false).length], ['findings', 'With findings', all.filter((e) => nf[e.key]).length]], ui.apiFilter, (v) => { ui.apiFilter = v; });
-  if (!rows.length) return [toolbar, filters, h('div', { class: 'empty' }, h('strong', { text: all.length ? 'No APIs match' : 'No APIs yet' }), all.length ? 'Try another search or filter.' : 'APIs appear here after Pawse pauses them in an armed tab.')];
+    ['off', 'Not pausing', all.filter((e) => e.intercept === false).length], ['findings', 'With findings', all.filter((e) => nf[e.key]).length], ['spec', 'From spec', all.filter((e) => e.fromSpec).length]], ui.apiFilter, (v) => { ui.apiFilter = v; });
+  const cov = coverage(ui.state.index);
+  const covBar = cov.total ? h('div', { class: 'coverage' }, h('strong', { text: `Spec coverage: ${cov.tested}/${cov.total} (${cov.pct}%)` }),
+    h('div', { class: 'cov-bar' }, h('div', { class: 'cov-fill', style: `width:${cov.pct}%` })), h('span', { class: 'muted', text: `${cov.untested} endpoint${cov.untested === 1 ? '' : 's'} not tested yet` })) : null;
+  if (!rows.length) return [toolbar, covBar, filters, h('div', { class: 'empty' }, h('strong', { text: all.length ? 'No APIs match' : 'No APIs yet' }), all.length ? 'Try another search or filter.' : 'APIs appear here after Pawse pauses them in an armed tab, or import an OpenAPI spec.')].filter(Boolean);
   const table = h('table', { class: 'ptable' },
     h('thead', {}, h('tr', {}, h('th', { text: '' }), sortTh('Method', 'method'), sortTh('Endpoint', 'path'), h('th', { text: 'API origin' }), sortTh('Tests', 'tests'),
       h('th', { text: 'Last outcome' }), sortTh('Status', 'status'), sortTh('Last activity', 'last'), sortTh('Findings', 'findings'), h('th', { text: 'Notes' }), h('th', { text: 'Pausing' }))),
@@ -153,7 +174,7 @@ function apisView() {
         onchange: (ev) => call('indexUpdate', { key: e.key, patch: { notes: ev.target.value } }).then(() => toast('Notes saved.')).catch((x) => toast(x.message)) })),
       h('td', {}, switchEl(e.intercept !== false, `Pause ${e.method} ${e.pathTemplate}`, () => call('indexUpdate', { key: e.key, patch: { intercept: e.intercept === false } }))))))
   );
-  return [toolbar, filters, h('div', { class: 'tablewrap' }, table)];
+  return [toolbar, covBar, filters, h('div', { class: 'tablewrap' }, table)];
 }
 
 const csvCell = (v) => {
@@ -217,6 +238,7 @@ function historyView() {
       const sep = ui.format === 'markdown' ? '\n\n---\n\n' : '\n\n' + '-'.repeat(60) + '\n\n';
       download(`pawse-evidence-${stamp()}.${ext()}`, rows.map((s) => buildRequestReport(s, { includeBody: true }, ui.format).text).join(sep), 'text/plain');
     } }),
+    h('button', { class: 'btn', type: 'button', text: 'Export HAR', onclick: () => rows.length && download(`pawse-${stamp()}.har`, JSON.stringify(buildHar(rows, { version: ui.state.version || '1.3.0' }), null, 2), 'application/json') }),
     h('button', { class: 'btn', type: 'button', text: 'Export JSON', onclick: () => rows.length && download(`pawse-history-${stamp()}.json`, JSON.stringify({ pawse: 1, kind: 'history', exportedAt: new Date().toISOString(), redacted: true, requests: rows }, null, 2)) }));
   if (!rows.length) return [src, toolbar, h('div', { class: 'empty' }, h('strong', { text: ui.history.length ? 'No requests match' : 'No requests yet' }), ui.history.length ? 'Try another search.' : 'Requests appear here after you decide on them in the side panel.')];
   if (!rows.some((s) => s.id === ui.selected)) ui.selected = rows[0].id;
@@ -250,5 +272,95 @@ function historyDetail(s) {
     pane,
     h('div', { class: 'decide' },
       h('button', { class: 'btn primary', type: 'button', text: 'Copy report', onclick: () => copy(report.text, 'the report') }),
+      h('button', { class: 'btn', type: 'button', text: 'Replay / as…', onclick: () => openRepeater({ method: s.method, url: s.sentUrl || s.url, headers: (s.sentHeaders || s.originalHeaders || []).filter((x) => !/^x-pawse/i.test(x.name)), body: s.sentBody ?? s.originalBody ?? '' }) }),
       h('button', { class: 'btn', type: 'button', text: 'Download', onclick: () => download(`${(report.title || 'pawse-report').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}.${ext()}`, report.text, 'text/plain') })));
+}
+
+// ---------- Repeater ----------
+function repeaterView() {
+  if (!ui.rep) {
+    const recent = ui.history.slice(0, 20);
+    return [h('p', { class: 'lead', text: 'Resend a request with your edits, as many times as you like, and replay it as different auth profiles to test for IDOR/BOLA. Requests run from the armed tab, with its cookies and CORS — so arm the tab you’re testing first.' }),
+      ui.state.armed ? null : h('div', { class: 'notice warn' }, h('p', { text: 'No tab is armed. Arm the tab you’re testing in the Pawse side panel, then come back.' })),
+      recent.length ? h('div', {}, h('div', { class: 'section-title', text: 'Start from a recent request' }),
+        h('div', { class: 'hlist' }, recent.map((srec) => h('button', { class: 'qrow', type: 'button', onclick: () => openRepeater({ method: srec.method, url: srec.sentUrl || srec.url, headers: (srec.sentHeaders || srec.originalHeaders || []).filter((x) => !/^x-pawse/i.test(x.name)), body: srec.sentBody ?? srec.originalBody ?? '' }) },
+          h('span', { class: 'method', text: srec.method }), h('span', { class: 'qpath', text: pathOf(srec.sentUrl || srec.url), title: srec.url }), h('span', { class: 'qmeta', text: ago(srec.decidedAt) })))))
+        : h('div', { class: 'empty' }, h('strong', { text: 'Nothing to replay yet' }), 'Decide on a request in the side panel, then open it here, or build one below.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', text: 'New request', onclick: () => openRepeater({ method: 'GET', url: ui.state.armed ? ui.state.armed.origin + '/' : '', headers: [], body: '' }) }))];
+  }
+  const r = ui.rep;
+  const profiles = ui.state.profiles || [];
+  const methodSel = h('select', {}, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => h('option', { value: m, text: m })));
+  methodSel.value = r.method; methodSel.onchange = (e) => { r.method = e.target.value; };
+  const form = h('div', { class: 'rep-form' },
+    h('div', { class: 'row' }, h('label', { class: 'field', style: 'width:110px' }, 'Method', methodSel),
+      h('label', { class: 'field', style: 'flex:1' }, 'URL', h('input', { class: 'mono', value: r.url, oninput: (e) => { r.url = e.target.value; } }))),
+    h('label', { class: 'field' }, 'Headers (one per line, Name: value)', h('textarea', { class: 'mono', rows: '5', value: r.headers.map((x) => `${x.name}: ${x.value}`).join('\n'), oninput: (e) => { r.headers = parseHeaderLines(e.target.value); } })),
+    h('label', { class: 'field' }, 'Body', h('textarea', { class: 'mono body-editor', rows: '5', value: r.body, oninput: (e) => { r.body = e.target.value; } })),
+    h('div', { class: 'field' }, 'Replay as',
+      h('div', { class: 'chips' },
+        h('label', { class: 'chip' }, h('input', { type: 'checkbox', checked: r.profileIds.size === 0, onchange: (e) => { if (e.target.checked) r.profileIds.clear(); render(true); } }), ' As sent'),
+        profiles.map((p) => h('label', { class: 'chip' }, h('input', { type: 'checkbox', checked: r.profileIds.has(p.id), onchange: (e) => { e.target.checked ? r.profileIds.add(p.id) : r.profileIds.delete(p.id); render(true); } }), ' ', p.color ? h('span', { class: 'swatch', style: `background:${p.color};width:10px;height:10px;display:inline-block;vertical-align:middle` }) : null, ' ' + p.name)))),
+    profiles.length ? null : h('p', { class: 'prow-help' }, 'Add auth profiles in ', h('button', { class: 'linklike', type: 'button', text: 'Settings', onclick: () => chrome.tabs.create({ url: chrome.runtime.getURL('settings.html#profiles') }) }), ' to replay as another identity.'),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary', type: 'button', text: r.running ? 'Sending…' : 'Send', disabled: r.running || !ui.state.armed, onclick: () => runRepeater() }),
+      h('button', { class: 'btn ghost', type: 'button', text: 'Clear results', onclick: () => { r.results = []; render(true); } }),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn ghost', type: 'button', text: 'Close', onclick: () => { ui.rep = null; render(true); } })));
+  const results = h('div', { class: 'rep-results' }, r.results.length ? r.results.map(repCard) : h('p', { class: 'muted', text: ui.state.armed ? 'Send to see responses here. When you replay as several profiles, their status and body size are compared.' : 'Arm the tab you’re testing to send.' }));
+  return [h('div', { class: 'rep' }, form, results)];
+}
+function parseHeaderLines(text) {
+  return String(text).split('\n').map((line) => { const i = line.indexOf(':'); if (i < 0) return null; return { name: line.slice(0, i).trim(), value: line.slice(i + 1).trim() }; }).filter((x) => x && x.name);
+}
+function repCard(res, i, all) {
+  const cls = !res.ok ? 'err2' : res.status >= 200 && res.status < 300 ? 'ok2' : 'warn2';
+  const flag = res.expectForbidden && res.ok && res.status >= 200 && res.status < 300;
+  const base = all[0];
+  const sameAsBase = i > 0 && base && res.ok && base.ok && res.status === base.status && res.bodyLength === base.bodyLength;
+  return h('div', { class: `rep-card ${cls}` },
+    h('div', { class: 'rep-head' }, h('span', { class: 'pill ok', text: res.label }),
+      res.ok ? h('span', { class: 'rep-status', text: `${res.status} ${res.statusText}` }) : h('span', { class: 'rep-status', text: 'Failed' }),
+      h('span', { class: 'rep-meta', text: res.ok ? `${res.bodyLength} bytes · ${res.ms} ms` : res.error }),
+      flag ? h('span', { class: 'sev high', text: 'Possible IDOR' }) : null,
+      sameAsBase ? h('span', { class: 'pill warn', text: 'Same as “As sent”' }) : null),
+    res.ok && res.body ? h('pre', { class: 'code', style: 'max-height:200px', text: res.body.slice(0, 4000) }) : null);
+}
+async function runRepeater() {
+  const r = ui.rep;
+  if (!r.url) return toast('Enter a URL.');
+  r.running = true; render(true);
+  try {
+    const ids = [...r.profileIds];
+    const req = { method: r.method, url: r.url, headers: r.headers, body: r.body };
+    r.results = await call('replayAll', { request: req, profileIds: r.profileIds.size ? ids : [null] });
+  } catch (e) { toast(e.message); }
+  r.running = false; render(true);
+}
+
+// ---------- OpenAPI import ----------
+async function importOpenApi() {
+  const file = await pickFile('.json,.yaml,.yml,application/json');
+  if (!file) return;
+  if (file.text == null) return toast('That file is larger than 5 MB.');
+  if (/\.(ya?ml)$/i.test(file.name) || /^\s*[a-zA-Z]/.test(file.text.trim()) && !file.text.trim().startsWith('{')) {
+    let data; try { data = JSON.parse(file.text); } catch { return toast('Please export the spec as JSON. YAML isn’t supported here; most tools (Swagger Editor, redocly) can convert it.'); }
+    return finishOpenApi(data, file.name);
+  }
+  let data; try { data = JSON.parse(file.text); } catch (e) { return toast(`Not valid JSON: ${e.message}`); }
+  finishOpenApi(data, file.name);
+}
+async function finishOpenApi(data, name) {
+  let r = parseOpenApi(data);
+  if (!r.ok && r.error === 'needs-origin') {
+    const origin = prompt(`The spec "${r.title || name}" has no absolute server URL. Enter the API origin to use (e.g. https://api.staging.example.com):`, ui.state.armed ? '' : '');
+    if (!origin) return;
+    r = parseOpenApi(data, { apiOrigin: origin.trim() });
+  }
+  if (!r.ok) return toast(r.error === 'needs-origin' ? 'A valid API origin is required.' : r.error);
+  try {
+    const res = await call('specImport', { endpoints: r.endpoints });
+    ui.coverageOrigin = r.apiOrigin;
+    toast(`Imported ${res.added} new endpoint${res.added === 1 ? '' : 's'} from ${r.title || name} (${r.endpoints.length} in the spec). Coverage is shown above.`);
+  } catch (e) { toast(e.message); }
 }

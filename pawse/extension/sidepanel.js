@@ -735,7 +735,8 @@ function completedView(s) {
   }
   const actions = h('div', { class: 'decide' },
     h('button', { class: 'btn primary', type: 'button', text: 'Copy report', onclick: () => openExport({ kind: 'request', snap: s }) }),
-    h('button', { class: 'btn', type: 'button', text: 'Show in API index', onclick: () => { ui.indexQuery = s.pathTemplate; ui.openIndex.add(s.endpointKey); showView('index'); } }));
+    h('button', { class: 'btn', type: 'button', text: 'Show in API index', onclick: () => { ui.indexQuery = s.pathTemplate; ui.openIndex.add(s.endpointKey); showView('index'); } }),
+    h('button', { class: 'btn', type: 'button', text: 'Replay in Workspace', onclick: () => sendToRepeater(s) }));
   return [dest, pane, actions];
 }
 
@@ -1230,6 +1231,27 @@ $('jwtApply').addEventListener('click', () => {
   renderEditor(true);
   toast('Applied the edited token. Review the changes, then forward.');
 });
+
+// Keyboard shortcuts: F forward, O forward original, D drop, on the selected paused request.
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target;
+  if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+  if (document.querySelector('dialog[open]')) return;
+  const rec = ui.state?.paused.find((r) => r.id === ui.selected && r.state === 'paused');
+  if (!rec) return;
+  const k = e.key.toLowerCase();
+  if (k === 'f') { e.preventDefault(); decide(rec, 'forward'); }
+  else if (k === 'o') { e.preventDefault(); decide(rec, 'original'); }
+  else if (k === 'd') { e.preventDefault(); decide(rec, 'drop'); }
+});
+
+async function sendToRepeater(s) {
+  const req = { method: s.method, url: s.sentUrl || s.url, headers: (s.sentHeaders || s.originalHeaders || []).filter((x) => !/^x-pawse/i.test(x.name)), body: s.sentBody ?? s.originalBody ?? '' };
+  try { await chrome.storage.session.set({ repeaterSeed: { req, at: Date.now() } }); } catch { /* ignore */ }
+  chrome.tabs.create({ url: chrome.runtime.getURL('workspace.html#repeater') });
+  toast('Opening the Repeater in the Workspace with this request.');
+}
 
 connect();
 refreshPeek();

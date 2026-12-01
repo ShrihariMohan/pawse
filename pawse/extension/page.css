@@ -67,3 +67,21 @@ dialog.export { width: min(640px, calc(100vw - 32px)); }
 }
 
 .prow-control .pill.ok { background: var(--mint-soft); color: var(--mint-ink); padding: 2px 10px; }
+
+/* Auth profiles + Repeater */
+.swatch { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--line); flex: none; }
+.form input[type="color"] { width: 48px; height: 32px; padding: 2px; }
+.rep { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.2fr); gap: 16px; align-items: start; }
+.rep-form { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
+.rep-results { display: grid; gap: 10px; }
+.rep-card { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.rep-card.ok2 { border-left-color: var(--mint); }
+.rep-card.warn2 { border-left-color: var(--amber); }
+.rep-card.err2 { border-left-color: var(--red); }
+.rep-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rep-status { font-family: var(--mono); font-weight: 650; }
+.rep-meta { color: var(--ink-2); font-size: 12px; }
+.coverage { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px 12px; font-size: 13px; }
+.cov-bar { flex: 1; height: 8px; background: var(--sunken); border-radius: 4px; overflow: hidden; max-width: 320px; }
+.cov-fill { height: 100%; background: var(--mint); }
+.shot-wrap img { max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-md); }
