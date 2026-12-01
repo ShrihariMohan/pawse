@@ -7,7 +7,7 @@ Copy these into the Developer Dashboard. Edit the contact details before you sub
 **Name:** Pawse Interceptor
 
 **Summary (132 characters max):**
-Pause, edit or mock API requests and responses from your dev or staging app, and spot security issues. Local only.
+Pause, edit, mock or auto-tamper API requests and responses, inspect JWTs, and spot security issues. Local only.
 
 **Description:**
 
@@ -19,6 +19,9 @@ Add a rule for your app origin and API origin, arm the tab, and use your app as 
 - Edit responses before your app sees them, or mock an API that doesn’t exist yet
 - Edit query parameters, and (optionally) Cookie, Origin and User-Agent
 - Get passive security findings: CORS, cookie flags, missing headers, leaked card numbers, stack traces
+- Auto-tamper rules that rewrite every matching request or response with no pausing
+- Decode, edit and re-sign JWTs; insert boundary-value and injection test snippets
+- Copy any request as a cURL or fetch command (credentials redacted)
 - Share rules as JSON files, back up settings, and review everything in a full-tab Workspace
 - Turn pausing on or off for a single API without touching your rules
 - Revisit any API you tested from the API index, with notes and outcomes

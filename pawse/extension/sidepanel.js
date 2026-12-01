@@ -4,7 +4,10 @@ import { METHODS, normalizeOrigin, explainMatch, looksLikeTestHost } from './lib
 import { isReadOnlyHeader, isReadOnlyResponseHeader, isSensitiveHeader, isSensitiveKey, isJsonType, tryParseJson } from './lib/headers.js';
 import { headerChanges, bodyChanges } from './lib/diff.js';
 import { displayBody, prettyJson, minifyJson, queryChanges, validStatus } from './lib/body.js';
-import { DEFAULT_MOCK, sanitizeMock } from './lib/config.js';
+import { DEFAULT_MOCK, sanitizeMock, sanitizeTamper, TAMPER_REQUEST_OPS, TAMPER_RESPONSE_OPS } from './lib/config.js';
+import { SNIPPET_GROUPS, SNIPPETS, snippetJsonValue, toCurl, toFetch } from './lib/snippets.js';
+import { decodeJwt, encodeJwt, findJwt, claimNotes, b64urlEncode } from './lib/jwt.js';
+import { setJsonField, leafPaths, OP_LABEL, describeAction } from './lib/tamper.js';
 import { FORMATS, OUTCOME_LABEL, buildRequestReport, buildIndexSummary, buildFindingsReport, defaultTitle, responseLabel } from './lib/export.js';
 
 // ---------- DOM helper ----------
@@ -411,6 +414,8 @@ function pausedEditor(rec) {
     h('input', { type: 'checkbox', checked: d.catchResponse, disabled: locked, onchange: (e) => { d.catchResponse = e.target.checked; saveDraft(rec); } }),
     'Also pause the response when it comes back');
 
+  const toolsRow = locked ? null : toolsBar(rec, d);
+
   const pausing = idx?.intercept !== false;
   const toggle = h('div', { class: 'endpoint-toggle' },
     h('span', {}, 'Pause ', h('span', { class: 'mono', text: `${rec.method} ${rec.pathTemplate}` }), ' next time'),
@@ -422,7 +427,7 @@ function pausedEditor(rec) {
     }, h('span', { class: 'track', 'aria-hidden': 'true' }, h('span', { class: 'thumb' }))));
 
   queueMicrotask(() => refreshMarkers(rec));
-  return [dest, tabs, pane, toggle, catchRow ? h('div', { class: 'catch-row' }, catchRow) : null, decideBar].filter(Boolean);
+  return [dest, tabs, pane, toolsRow, toggle, catchRow ? h('div', { class: 'catch-row' }, catchRow) : null, decideBar].filter(Boolean);
 }
 
 function applyPriorEdits(rec) {
@@ -450,8 +455,32 @@ function refreshMarkers(rec) {
   if (fwd) fwd.textContent = isResp(rec) ? (n ? 'Send edited response' : 'Pass response') : n ? 'Forward with edits' : 'Forward';
 }
 
+// Copy as cURL / fetch, and a JWT inspector when the request carries one.
+function toolsBar(rec, d) {
+  const resp = isResp(rec);
+  const reqForCopy = () => ({ method: rec.method, url: rec.url, headers: d.headers.filter((x) => x.name.trim()), body: resp ? null : (rec.hasBody ? d.body : null) });
+  const jwt = !resp && firstJwt(rec, d);
+  return h('div', { class: 'tools-bar' },
+    resp ? null : h('button', { class: 'btn tiny ghost', type: 'button', text: 'Copy as cURL', onclick: () => copyText(toCurl(reqForCopy(), copyOpts()), 'cURL command') }),
+    resp ? null : h('button', { class: 'btn tiny ghost', type: 'button', text: 'Copy as fetch', onclick: () => copyText(toFetch(reqForCopy(), copyOpts()), 'fetch call') }),
+    jwt ? h('button', { class: 'btn tiny ghost', type: 'button', text: 'Inspect JWT', onclick: () => openJwt(rec, jwt) }) : null);
+}
+function copyOpts() { return { redactAuth: ui.state?.settings?.redactCopies !== false, includeManaged: false }; }
+async function copyText(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(`Copied the ${what}.${/REDACTED/.test(text) ? ' Credentials were redacted.' : ''}`); }
+  catch { const ta = h('textarea', { value: text, style: 'position:fixed;opacity:0' }); document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast(`Copied the ${what}.`); }
+}
+function firstJwt(rec, d) {
+  for (const hd of d.headers) { const t = findJwt(hd.value); if (t) return { token: t, source: `header ${hd.name}`, headerName: hd.name }; }
+  if (rec.hasBody && d.body) { const t = findJwt(d.body); if (t) return { token: t, source: 'body' }; }
+  return null;
+}
+
 function bodyPane(rec, d, locked, original, contentType, label) {
   if (!isResp(rec) && !rec.hasBody) return h('p', { class: 'muted', text: 'This request has no body. You can still edit its query and headers.' });
+  if (rec.bodyReadOnly) return h('div', {},
+    h('p', { class: 'muted small', style: 'margin:0 0 6px', text: 'Multipart upload. The body is shown read-only; edit the headers instead.' }),
+    h('pre', { class: 'code', text: rec.body || '(binary multipart body, not shown)' }));
   const json = isJsonType(contentType) || tryParseJson(original ?? '').ok;
   const syntax = h('div', { class: 'syntax', 'aria-live': 'polite' });
   const check = () => {
@@ -474,6 +503,22 @@ function bodyPane(rec, d, locked, original, contentType, label) {
   });
   check();
   const setBody = (v) => { d.body = v; ta.value = d.body ?? ''; check(); refreshMarkers(rec); saveDraft(rec); };
+  const insertAtCursor = (text) => {
+    const start = ta.selectionStart ?? ta.value.length;
+    ta.setRangeText(text, start, ta.selectionEnd ?? start, 'end');
+    ta.dispatchEvent(new Event('input'));
+    ta.focus();
+  };
+  const snippets = locked ? null : snippetMenu(json, d, (id, path) => {
+    if (json && path) {
+      const r = setJsonField(d.body, path, JSON.stringify(snippetJsonValue(id)));
+      if (r.ok) { setBody(prettyJson(r.body)); toast(`Set ${path} to the ${SNIPPETS.find((x) => x.id === id).label.toLowerCase()} value.`); }
+      else toast(r.error);
+    } else {
+      const sv = snippetJsonValue(id);
+      insertAtCursor(typeof sv === 'string' ? sv : JSON.stringify(sv));
+    }
+  });
   const tools = h('div', { class: 'row', style: 'margin-top:8px' },
     json ? h('button', { class: 'btn tiny', type: 'button', disabled: locked, text: 'Format JSON', onclick: () => {
       if (!tryParseJson(d.body ?? '').ok) return toast('Fix the JSON error before formatting.');
@@ -484,10 +529,32 @@ function bodyPane(rec, d, locked, original, contentType, label) {
       setBody(minifyJson(d.body));
     } }) : null,
     h('button', { class: 'btn tiny ghost', type: 'button', disabled: locked, text: 'Reset body', onclick: () => setBody(displayBody(original, autoFormat())) }),
+    snippets,
     h('span', { class: 'spacer' }),
     h('span', { class: 'muted small', text: contentType || 'No content type' }));
   const note = json && autoFormat() ? h('p', { class: 'muted small', style: 'margin:6px 0 0', text: 'Shown formatted. If you only change whitespace, Pawse sends the original bytes.' }) : null;
   return h('div', {}, ta, syntax, tools, note);
+}
+
+// A dropdown of boundary-value / fuzzing snippets. For JSON bodies it targets a chosen field.
+function snippetMenu(json, d, onPick) {
+  const details = h('details', { class: 'snip' });
+  const summary = h('summary', { class: 'btn tiny' }, 'Test values');
+  const body = h('div', { class: 'snip-pop' });
+  if (json) {
+    const paths = leafPaths(d.body || '');
+    const sel = h('select', { class: 'snip-field', 'aria-label': 'Field to set' }, h('option', { value: '', text: 'Insert at cursor' }), paths.map((p) => h('option', { value: p, text: p })));
+    body.append(h('label', { class: 'snip-target' }, 'Target ', sel));
+    body.dataset.hasSel = '1';
+    body._sel = sel;
+  }
+  for (const g of SNIPPET_GROUPS) {
+    body.append(h('div', { class: 'snip-group' }, h('div', { class: 'snip-gtitle', text: g.title }),
+      h('div', { class: 'snip-chips' }, g.ids.map((id) => h('button', { class: 'chip', type: 'button', text: SNIPPETS.find((x) => x.id === id).label,
+        onclick: () => { onPick(id, body._sel ? body._sel.value : ''); details.open = false; } })))));
+  }
+  details.append(summary, body);
+  return details;
 }
 
 function kvRows(list, locked, rec, { readOnly = () => false, sensitive = () => false, nameLabel = 'Name', onChange }) {
@@ -680,7 +747,9 @@ function openRuleForm(rule, testUrl) {
   };
   ui.ruleForm.stage ||= 'request';
   ui.ruleForm.mode ||= 'pause';
+  ui.ruleForm.group ||= '';
   ui.ruleForm.mock = sanitizeMock(ui.ruleForm.mock || DEFAULT_MOCK);
+  ui.ruleForm.tamper = sanitizeTamper(ui.ruleForm.tamper || { actions: [], delayMs: 0 });
   renderRules(true);
   setTimeout(() => document.querySelector('#ruleName')?.focus(), 0);
 }
@@ -730,7 +799,10 @@ function renderRules(force = false) {
       h('div', { class: 'card-tags' },
         r.mode === 'mock'
           ? h('span', { class: 'pill edited', text: `Mock ${r.mock?.status || 200}${r.mock?.delayMs ? `, ${r.mock.delayMs} ms` : ''}` })
-          : h('span', { class: 'pill ok', text: { request: 'Pauses requests', response: 'Pauses responses', both: 'Pauses requests and responses' }[r.stage || 'request'] })),
+          : r.mode === 'tamper'
+            ? h('span', { class: 'pill tamper', text: `Auto-tamper: ${r.tamper?.actions?.length || 0} action${(r.tamper?.actions?.length || 0) === 1 ? '' : 's'}${r.tamper?.delayMs ? `, ${r.tamper.delayMs} ms` : ''}` })
+            : h('span', { class: 'pill ok', text: { request: 'Pauses requests', response: 'Pauses responses', both: 'Pauses requests and responses' }[r.stage || 'request'] }),
+        r.group ? h('span', { class: 'pill group', text: r.group }) : null),
       h('dl', { class: 'card-origins' },
         h('dt', { text: 'App' }), h('dd', { text: r.appOrigin }),
         h('dt', { text: 'API' }), h('dd', { text: r.apiOrigin }))));
@@ -782,12 +854,15 @@ function ruleForm() {
   const stageSel = h('select', { onchange: (e) => { f.stage = e.target.value; } },
     h('option', { value: 'request', text: 'Requests' }), h('option', { value: 'response', text: 'Responses' }), h('option', { value: 'both', text: 'Requests and responses' }));
   stageSel.value = f.stage;
-  const modeSel = h('select', { onchange: (e) => { f.mode = e.target.value; stageWrap.hidden = f.mode === 'mock'; renderMock(); } },
-    h('option', { value: 'pause', text: 'Pause for me to edit' }), h('option', { value: 'mock', text: 'Mock: answer without calling the API' }));
+  const tamperBox = h('div', { class: 'mock-fields' });
+  const renderModeFields = () => { renderMock(); renderTamper(f, tamperBox); stageWrap.hidden = f.mode !== 'pause'; };
+  const modeSel = h('select', { onchange: (e) => { f.mode = e.target.value; renderModeFields(); } },
+    h('option', { value: 'pause', text: 'Pause for me to edit' }),
+    h('option', { value: 'mock', text: 'Mock: answer without calling the API' }),
+    h('option', { value: 'tamper', text: 'Auto-tamper: edit every match, no pause' }));
   modeSel.value = f.mode;
   const stageWrap = h('label', { class: 'field' }, 'Pause', stageSel);
-  stageWrap.hidden = f.mode === 'mock';
-  renderMock();
+  renderModeFields();
   const form = h('form', { class: 'form', onsubmit: (e) => { e.preventDefault(); submitRule(); } },
     h('h3', { text: f.id ? 'Edit rule' : 'New rule' }),
     h('label', { class: 'field' }, 'Name', h('input', { id: 'ruleName', value: f.name, placeholder: 'Orders API', oninput: bind('name') })),
@@ -802,12 +877,46 @@ function ruleForm() {
     preview,
     h('div', { class: 'two wide' }, h('label', { class: 'field' }, 'Action', modeSel), stageWrap),
     mockBox,
+    tamperBox,
+    h('label', { class: 'field' }, 'Group (optional)', h('input', { value: f.group, placeholder: 'e.g. Staging, Auth tests', oninput: bind('group') }),
+      h('span', { class: 'help', text: 'Rules with the same group can be switched together in Settings.' })),
     h('div', { class: 'row end' },
       h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: () => { ui.ruleForm = null; renderRules(true); } }),
       h('button', { class: 'btn primary', type: 'submit', text: f.id ? 'Save rule' : 'Add rule' })));
   update();
   return form;
 }
+
+// The auto-tamper actions editor in the rule form.
+function renderTamper(f, box) {
+  box.replaceChildren();
+  if (f.mode !== 'tamper') return;
+  const t = f.tamper;
+  box.append(h('p', { class: 'help small muted', style: 'margin:0', text: 'Each match is edited automatically and forwarded without pausing. Request actions run before the call; response actions run on the reply.' }));
+  const list = h('div', { class: 'tamper-list' });
+  const redraw = () => renderTamper(f, box);
+  t.actions.forEach((a, i) => {
+    const whereSel = h('select', { onchange: (e) => { a.where = e.target.value; if (!opsFor(a.where).includes(a.op)) a.op = opsFor(a.where)[0]; redraw(); } },
+      h('option', { value: 'request', text: 'Request' }), h('option', { value: 'response', text: 'Response' }));
+    whereSel.value = a.where;
+    const opSel = h('select', { onchange: (e) => { a.op = e.target.value; redraw(); } }, opsFor(a.where).map((op) => h('option', { value: op, text: OP_LABEL[op] })));
+    opSel.value = a.op;
+    const needsName = a.op !== 'set-status';
+    const needsValue = !/^remove-/.test(a.op);
+    const namePh = { 'set-header': 'Header name', 'remove-header': 'Header name', 'set-query': 'Parameter', 'remove-query': 'Parameter', 'set-json': '$.path.to.field', 'remove-json': '$.path.to.field', replace: 'Text to find' }[a.op] || '';
+    const valPh = a.op === 'set-status' ? '500' : a.op === 'replace' ? 'Replacement' : a.op === 'set-json' ? 'JSON value, e.g. "admin" or -1' : 'Value';
+    list.append(h('div', { class: 'tamper-row' },
+      h('div', { class: 'tamper-head' }, whereSel, opSel,
+        h('button', { class: 'icon-btn remove', type: 'button', text: 'Remove', 'aria-label': 'Remove action', onclick: () => { t.actions.splice(i, 1); redraw(); } })),
+      needsName ? h('input', { class: 'mono', value: a.op === 'set-status' ? a.value : a.name, placeholder: namePh, oninput: (e) => { a.name = e.target.value; } }) : null,
+      needsValue ? h('input', { class: 'mono', value: a.value, placeholder: valPh, oninput: (e) => { a.value = e.target.value; } }) : a.op === 'set-status' ? h('input', { class: 'mono', type: 'number', min: '100', max: '599', value: a.value, placeholder: '500', oninput: (e) => { a.value = e.target.value; } }) : null));
+  });
+  box.append(list,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn tiny', type: 'button', text: 'Add action', onclick: () => { t.actions.push({ op: 'set-header', where: 'request', name: '', value: '' }); redraw(); } }),
+      h('label', { class: 'field inline' }, 'Delay (ms) ', h('input', { class: 'mono', type: 'number', min: '0', max: '30000', step: '100', value: String(t.delayMs || 0), style: 'width:90px', oninput: (e) => { t.delayMs = Number(e.target.value) || 0; } }))));
+}
+function opsFor(where) { return where === 'response' ? TAMPER_RESPONSE_OPS : TAMPER_REQUEST_OPS; }
 
 async function saveRules(rules, msg) {
   await act(() => chrome.storage.local.set({ rules }), msg);
@@ -823,9 +932,16 @@ function submitRule() {
   const rule = {
     id: f.id || crypto.randomUUID(), name: f.name.trim() || `${f.method === 'ANY' ? 'Any' : f.method} ${f.path.trim()}`,
     enabled: f.enabled !== false, appOrigin: a.origin, apiOrigin: b.origin, method: f.method, path: f.path.trim(), createdAt: f.createdAt || Date.now(),
-    stage: f.stage || 'request', mode: f.mode || 'pause',
+    stage: f.stage || 'request', mode: f.mode || 'pause', group: (f.group || '').trim(),
   };
   if (rule.mode === 'mock') rule.mock = sanitizeMock(f.mock);
+  else if (rule.mode === 'tamper') {
+    rule.tamper = sanitizeTamper(f.tamper);
+    if (!rule.tamper.actions.length) return toast('Add at least one tamper action, or choose Pause.');
+    const req = rule.tamper.actions.some((x) => x.where === 'request');
+    const res = rule.tamper.actions.some((x) => x.where === 'response');
+    rule.stage = res && req ? 'both' : res ? 'response' : 'request';
+  }
   const rules = ui.state.rules.some((r) => r.id === rule.id) ? ui.state.rules.map((r) => (r.id === rule.id ? rule : r)) : [...ui.state.rules, rule];
   ui.ruleForm = null;
   saveRules(rules, f.id ? 'Rule saved.' : 'Rule added.');
@@ -988,6 +1104,50 @@ function renderFindings(force = false) {
   }
 }
 
+// ---------- JWT inspector ----------
+let jwtCtx = null;
+function openJwt(rec, found) {
+  const d = decodeJwt(found.token);
+  if (!d.ok) return toast(d.error);
+  jwtCtx = { rec, found, alg: String(d.header.alg || '').toUpperCase(), signature: d.signature };
+  $('jwtSource').textContent = `Found in the ${found.source}. Algorithm: ${d.header.alg || 'unknown'}. Edits stay on your device until you forward the request.`;
+  $('jwtHeader').value = JSON.stringify(d.header, null, 2);
+  $('jwtPayload').value = JSON.stringify(d.payload, null, 2);
+  $('jwtToken').value = found.token;
+  $('jwtSecret').value = '';
+  const isHs = /^HS(256|384|512)$/.test(jwtCtx.alg);
+  $('jwtSecretField').hidden = !isHs;
+  renderJwtClaims(d.payload);
+  $('jwtQuick').replaceChildren(
+    h('button', { class: 'btn tiny ghost', type: 'button', text: 'Set exp to +1h', onclick: () => patchPayload((p) => { p.exp = Math.floor(Date.now() / 1000) + 3600; }) }),
+    h('button', { class: 'btn tiny ghost', type: 'button', text: 'Expire now', onclick: () => patchPayload((p) => { p.exp = Math.floor(Date.now() / 1000) - 60; }) }),
+    h('button', { class: 'btn tiny ghost', type: 'button', text: 'alg: none', onclick: () => { try { const hd = JSON.parse($('jwtHeader').value); hd.alg = 'none'; $('jwtHeader').value = JSON.stringify(hd, null, 2); jwtCtx.alg = 'NONE'; $('jwtSecretField').hidden = true; resign(); } catch { toast('Fix the header JSON first.'); } } }));
+  $('jwtNote').textContent = '';
+  $('jwtApply').textContent = found.source === 'body' ? 'Apply to body' : `Apply to ${found.headerName}`;
+  $('jwtDialog').showModal();
+  resign();
+}
+function renderJwtClaims(payload) {
+  const notes = claimNotes(payload);
+  $('jwtClaims').replaceChildren(...notes.map((n) => h('span', { class: `claim ${n.warn ? 'warn' : ''}`, text: n.text })));
+}
+function patchPayload(fn) {
+  try { const p = JSON.parse($('jwtPayload').value); fn(p); $('jwtPayload').value = JSON.stringify(p, null, 2); renderJwtClaims(p); resign(); }
+  catch { toast('Fix the payload JSON first.'); }
+}
+async function resign() {
+  if (!jwtCtx) return;
+  let header; let payload;
+  try { header = JSON.parse($('jwtHeader').value); payload = JSON.parse($('jwtPayload').value); }
+  catch { $('jwtNote').textContent = 'Header or payload is not valid JSON.'; return; }
+  renderJwtClaims(payload);
+  const r = await encodeJwt({ header, payload, secret: $('jwtSecret').value, keepSignature: jwtCtx.signature });
+  if (!r.ok) { $('jwtNote').textContent = r.error; return; }
+  $('jwtToken').value = r.token;
+  $('jwtNote').textContent = r.note;
+}
+for (const id of ['jwtHeader', 'jwtPayload', 'jwtSecret']) { /* bound after DOM ready below */ }
+
 // ---------- Export dialog ----------
 const seg = $('formatSeg');
 for (const f of FORMATS) {
@@ -1056,6 +1216,21 @@ chrome.storage.local.get('exportFormat').then(({ exportFormat }) => { if (FORMAT
 chrome.tabs.onActivated.addListener(refreshPeek);
 chrome.tabs.onUpdated.addListener((_id, info) => { if (info.status === 'complete') refreshPeek(); });
 window.addEventListener('focus', refreshPeek);
+for (const id of ['jwtHeader', 'jwtPayload', 'jwtSecret']) $(id).addEventListener('input', () => resign());
+$('jwtCopy').addEventListener('click', () => copyText($('jwtToken').value, 'token'));
+$('jwtApply').addEventListener('click', () => {
+  const rec = jwtCtx?.rec; const token = $('jwtToken').value;
+  if (!rec) return;
+  const d = draftFor(rec);
+  if (jwtCtx.found.source === 'body') { d.body = (d.body || '').replace(jwtCtx.found.token, token); }
+  else { const hd = d.headers.find((x) => x.name === jwtCtx.found.headerName); if (hd) hd.value = hd.value.replace(jwtCtx.found.token, token); }
+  jwtCtx.found.token = token;
+  saveDraft(rec);
+  $('jwtDialog').close();
+  renderEditor(true);
+  toast('Applied the edited token. Review the changes, then forward.');
+});
+
 connect();
 refreshPeek();
 showView('intercept');

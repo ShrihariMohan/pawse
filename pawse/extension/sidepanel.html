@@ -81,6 +81,27 @@
     </form>
   </dialog>
 
+  <dialog id="jwtDialog" class="export" aria-labelledby="jwtTitle">
+    <form method="dialog" class="export-inner" id="jwtForm">
+      <h2 id="jwtTitle">JWT inspector</h2>
+      <p class="hint" id="jwtSource"></p>
+      <div class="jwt-grid">
+        <label class="field">Header<textarea id="jwtHeader" class="mono" rows="4" spellcheck="false"></textarea></label>
+        <label class="field">Payload<textarea id="jwtPayload" class="mono" rows="7" spellcheck="false"></textarea></label>
+      </div>
+      <div id="jwtClaims" class="jwt-claims"></div>
+      <div class="row" id="jwtQuick"></div>
+      <label class="field" id="jwtSecretField">HMAC secret (to re-sign; stays on this device)<input id="jwtSecret" type="text" class="mono" autocomplete="off" spellcheck="false" placeholder="your-256-bit-secret"></label>
+      <p class="hint" id="jwtNote"></p>
+      <label class="field">Token<textarea id="jwtToken" class="mono" rows="3" spellcheck="false" readonly></textarea></label>
+      <div class="row end">
+        <button class="btn ghost" value="close" type="submit">Close</button>
+        <button class="btn" id="jwtCopy" type="button">Copy token</button>
+        <button class="btn primary" id="jwtApply" type="button">Apply to request</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="sidepanel.js"></script>
 </body>

@@ -85,6 +85,33 @@ Pawse checks the responses your app already receives from your rules' API origin
 
 Findings hold the endpoint, the check and a header or cookie **name**, never values. Card numbers are shown as BIN and last four only. Dismiss, filter by severity, and copy a findings report in any format.
 
+### Auto-tamper rules
+
+A rule with **Action: Auto-tamper** rewrites every matching request (and, if you add response actions, its response) and forwards it **without pausing**. Build a list of actions:
+
+| Where | Actions |
+| --- | --- |
+| Request | set/remove header, set/remove query parameter, set/remove a JSON field (`$.path.to.field`), replace text in the body |
+| Response | set status, set/remove header, set/remove JSON field, replace text |
+
+JSON edits are lossless: a big ID like `12345678901234567890` or an amount like `10.50` keeps its exact digits. Add a delay (ms) to inject latency. Good for regression runs ("always strip `Authorization` on `/admin/**`", "force `amount` to `-1`"). Give rules a **Group** to organise them.
+
+### JWT inspector
+
+When a paused request carries a JSON Web Token in a header or the body, select **Inspect JWT**. Decode and edit the header and payload, see when it expires, and one-click **Set exp to +1h**, **Expire now** or **alg: none**. For `HS256/384/512` enter the secret to re-sign (it stays on your device); `RS/ES` tokens can't be re-signed in the browser, so Pawse keeps or blanks the signature and says so. **Apply** writes the new token back into the request for you to forward.
+
+### Boundary-value snippets
+
+On any paused body, **Test values** inserts one-click fuzzing values: empty, `null`, `0`, `-1`, max-safe-int, an over-64-bit number, a 10,000-character string, unicode and injection probes (`' OR 1=1 --`, `<script>`, path traversal, `${7*7}`). For a JSON body, pick a field and Pawse sets it; otherwise it inserts at the cursor.
+
+### Copy as cURL / fetch
+
+**Copy as cURL** or **Copy as fetch** turns a paused request into a command you can re-run in a terminal or the devtools console. Credentials are replaced with `REDACTED` by default (turn that off in Settings > Tools).
+
+### Multipart uploads
+
+Off by default, multipart form uploads pass through unchanged. Turn on **Pause multipart form uploads** in Settings to pause them and edit their headers (for example to test upload auth); the body is shown read-only.
+
 ### Settings page
 
 Open it from the gear in the side panel (or `chrome://extensions` > Pawse > Extension options):
@@ -92,6 +119,7 @@ Open it from the gear in the side panel (or `chrome://extensions` > Pawse > Exte
 - **Privacy and data:** what Pawse stores and where, the opt-in **Save request history** switch, **Delete saved history**, **Delete all Pawse data**.
 - **Interception:** release timeout (default 120 seconds; keep it shorter than your app's own timeout), blocking out-of-scope redirects of edited requests, auto-format, passive checks.
 - **Header editing:** the advanced switch above.
+- **Tools and testing:** pause multipart uploads, and redact credentials in Copy as cURL / fetch. (The snippets, JWT inspector and copy tools are always available on a paused request.)
 - **Rules:** switch or delete rules, **Export rules** to a `.json` file, **Import rules** (validated, previewed, add or replace).
 - **Backup and restore:** export or import settings and rules in one file, optionally with the API index and notes.
 - **Workspace:** opens the Workspace.

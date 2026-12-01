@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Pawse Interceptor",
   "short_name": "Pawse",
-  "version": "1.1.0",
-  "description": "Pause API requests and responses from a dev or staging app, edit or mock them, and spot security issues. Local only, collects nothing.",
+  "version": "1.2.0",
+  "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, inspect JWTs, and spot security issues. Local only, collects nothing.",
   "minimum_chrome_version": "118",
   "permissions": [
     "debugger",

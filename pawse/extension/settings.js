@@ -53,7 +53,7 @@ function render() {
     ae.addEventListener('blur', () => { sig = ''; render(); }, { once: true });
     return;
   }
-  main.replaceChildren(privacySection(), interceptionSection(), headersSection(), rulesSection(), backupSection(), workspaceSection());
+  main.replaceChildren(privacySection(), interceptionSection(), headersSection(), toolsSection(), rulesSection(), backupSection(), workspaceSection());
   window.scrollTo(0, y);
 }
 
@@ -117,6 +117,21 @@ function headersSection() {
       h('span', {}, 'Lets you edit Cookie, Origin, Referer, User-Agent and Sec-* request headers, and Set-Cookie on paused responses. Content-Length, Host and connection headers stay with Chrome. ',
         h('strong', { text: 'Edited Origin and Cookie values are sent exactly as typed, so a test can look like a request from another site or user. Use it only on systems you are authorized to test.' })),
       switchEl(s.advancedHeaders, 'Advanced header editing', () => saveSettings({ advancedHeaders: !s.advancedHeaders }, s.advancedHeaders ? 'Advanced header editing is off. Cookie, Origin, Referer and User-Agent are locked.' : 'Advanced header editing is on.'))));
+}
+
+// ---------- Tools and testing ----------
+function toolsSection() {
+  return section('tools', 'Tools and testing', 'Turn on the extra tools Pawse shows in the side panel while you work. The tools themselves run on each request you pause; here you decide which are available and how they behave.',
+    toggleRow('pauseMultipart', 'Pause multipart form uploads',
+      'Off by default, because multipart bodies can’t be rewritten safely, so they normally pass through. Turn this on to pause them anyway and edit their headers (for example to test file-upload auth). The body is shown read-only.',
+      'Multipart uploads now pause so you can edit their headers.', 'Multipart uploads pass through unchanged.'),
+    toggleRow('redactCopies', 'Redact credentials in Copy as cURL / fetch',
+      'When on, Authorization, Cookie and API-key values are replaced with REDACTED when you copy a request as a cURL or fetch command, so you don’t paste a live token into a ticket or chat. Turn it off to copy the real values for a command you’ll run yourself.',
+      'Copied commands hide credentials.', 'Copied commands include real credentials.'),
+    h('div', { class: 'prow' }, h('div', { class: 'prow-text' },
+      h('div', { class: 'prow-title', text: 'Boundary-value snippets, JWT inspector, Copy as cURL / fetch' }),
+      h('div', { class: 'prow-help', text: 'Always available on a paused request from the side panel: insert test values (empty, 0, -1, huge numbers, 10k strings, unicode, injection probes) into a JSON field, decode and re-sign a JWT in a header or body, or copy the request as a cURL or fetch command. Nothing to switch on.' })),
+      h('div', { class: 'prow-control' }, h('span', { class: 'pill ok', text: 'On' }))));
 }
 
 // ---------- Rules ----------
