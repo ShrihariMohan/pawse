@@ -1,0 +1,226 @@
+// Pawse settings page. Settings and rules are written to chrome.storage.local, which the service
+// worker watches; history, findings, index imports and Delete all go through the worker.
+import { h, $, toast, connectWorker, download, pickFile, stamp, switchEl } from './lib/ui.js';
+import { DEFAULT_SETTINGS, sanitizeSettings, exportRulesFile, exportSettingsFile, parseImport, mergeRules, MAX_HISTORY } from './lib/config.js';
+
+let state = null;
+let sig = '';
+let includeIndex = false;
+const call = connectWorker((s) => {
+  state = s;
+  const next = JSON.stringify([s.settings, s.rules, s.historyCount, Object.keys(s.index).length, Object.keys(s.findings || {}).length, !!s.armed]);
+  if (next === sig) return;
+  sig = next;
+  render();
+});
+
+const openWorkspace = () => chrome.tabs.create({ url: chrome.runtime.getURL('workspace.html') });
+$('openWorkspace').addEventListener('click', openWorkspace);
+
+const settings = () => sanitizeSettings({ ...DEFAULT_SETTINGS, ...(state?.settings || {}) });
+async function saveSettings(patch, msg) {
+  try {
+    await chrome.storage.local.set({ settings: { ...settings(), ...patch } });
+    if (msg) toast(msg);
+  } catch (e) { toast(e.message); }
+}
+async function saveRules(rules, msg) {
+  try { await chrome.storage.local.set({ rules }); if (msg) toast(msg); } catch (e) { toast(e.message); }
+}
+
+function section(id, title, lead, ...body) {
+  return h('section', { class: 'psection', id },
+    h('h2', { text: title }),
+    lead ? h('p', { class: 'plead', text: lead }) : null,
+    ...body);
+}
+
+function settingRow(title, help, control) {
+  return h('div', { class: 'prow' }, h('div', { class: 'prow-text' }, h('div', { class: 'prow-title', text: title }), help ? h('div', { class: 'prow-help' }, help) : null), h('div', { class: 'prow-control' }, control));
+}
+
+function toggleRow(key, title, help, onMsg, offMsg) {
+  const s = settings();
+  return settingRow(title, help, switchEl(s[key], title, () => saveSettings({ [key]: !s[key] }, s[key] ? offMsg : onMsg)));
+}
+
+function render() {
+  if (!state) return;
+  const main = $('main');
+  const y = window.scrollY;
+  const ae = document.activeElement;
+  if (ae && main.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) {
+    ae.addEventListener('blur', () => { sig = ''; render(); }, { once: true });
+    return;
+  }
+  main.replaceChildren(privacySection(), interceptionSection(), headersSection(), rulesSection(), backupSection(), workspaceSection());
+  window.scrollTo(0, y);
+}
+
+// ---------- Privacy ----------
+function privacySection() {
+  const s = settings();
+  const hist = state.historyCount || 0;
+  return section('privacy', 'Privacy and data', null,
+    h('div', { class: 'promise' },
+      h('strong', { text: 'Pawse collects nothing.' }),
+      h('p', { text: 'No analytics, no telemetry, no account, no backend, no remote code. Pawse makes no network requests of its own; it only holds or rewrites the requests your app makes. Everything below lives in this Chrome profile on this device and is never synced or sent anywhere.' })),
+    h('table', { class: 'ptable' },
+      h('thead', {}, h('tr', {}, h('th', { text: 'What' }), h('th', { text: 'Where' }), h('th', { text: 'How long' }))),
+      h('tbody', {},
+        [['Rules, settings, API index and your notes', 'chrome.storage.local', 'Until you delete them or uninstall Pawse'],
+          ['Security findings (endpoint, check name, header or cookie name; never values)', 'chrome.storage.local', 'Until you clear them'],
+          ['Paused request and response headers, bodies and drafts', 'Service worker memory', 'Until you decide, the timeout, or disarm'],
+          ['Last 25 requests, with credentials and secret fields redacted', 'chrome.storage.session (memory)', 'Until Chrome restarts or you clear them'],
+          ['Saved request history, only if you turn it on below', 'chrome.storage.local', s.keepHistory ? `On: ${hist} of up to ${MAX_HISTORY} saved` : 'Off: nothing saved'],
+        ].map((r) => h('tr', {}, r.map((c) => h('td', { text: c })))))),
+    settingRow('Save request history on this device',
+      h('span', {}, `Off by default. When on, Pawse writes your last ${MAX_HISTORY} paused requests and responses to this browser profile so the Workspace can show them after a restart. That includes headers, request bodies and response bodies, with credentials and secret fields (password, token, apiKey, cardNumber and similar) redacted first. Other values in those bodies, such as names, emails or order data, are saved as they were. Turning this off deletes the saved history.`),
+      switchEl(s.keepHistory, 'Save request history on this device', () => {
+        if (!s.keepHistory && !confirm(`Save up to ${MAX_HISTORY} requests, including redacted headers and bodies, to this browser profile?`)) return;
+        saveSettings({ keepHistory: !s.keepHistory }, s.keepHistory ? 'History is off. Saved history was deleted.' : 'History is on. New requests are saved on this device.');
+      })),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', type: 'button', text: 'Delete saved history', disabled: !hist, onclick: async () => {
+        try { await call('clearSavedHistory'); await call('clearHistory'); toast('Saved and recent history deleted.'); } catch (e) { toast(e.message); }
+      } }),
+      h('button', { class: 'btn danger', type: 'button', text: 'Delete all Pawse data', onclick: async () => {
+        if (!confirm('Delete every rule, setting, API index entry, note, finding and saved request? This disarms the tab and can’t be undone. Export a backup first if you need one.')) return;
+        try { await call('wipeAll'); toast('All Pawse data was deleted from this profile.'); } catch (e) { toast(e.message); }
+      } })));
+}
+
+// ---------- Interception ----------
+function interceptionSection() {
+  const s = settings();
+  const timeout = h('input', { type: 'number', min: '15', max: '600', step: '15', value: String(s.timeoutSec), class: 'num', 'aria-label': 'Release after seconds',
+    onchange: (e) => {
+      const v = Math.min(600, Math.max(15, Number(e.target.value) || 120));
+      e.target.value = String(v);
+      saveSettings({ timeoutSec: v }, `Paused requests now release after ${v} seconds.`);
+    } });
+  return section('interception', 'Interception', null,
+    settingRow('Release paused requests unchanged after (seconds)', 'Your app may have its own request timeout. Keep this shorter than it. Applies to paused responses too.', timeout),
+    toggleRow('blockOutOfScopeRedirects', 'Block redirects of edited requests that leave your API origins',
+      'Chrome sends redirect hops with the original headers, not your edits. Blocking stops an edited request from being replayed somewhere you didn’t intend.', 'Out-of-scope redirects are blocked.', 'Out-of-scope redirects are allowed.'),
+    toggleRow('autoFormat', 'Format JSON bodies and query parameters automatically',
+      'Bodies open indented and query strings open as a table. If you only change whitespace, Pawse still sends the original bytes, so signed payloads stay valid.', 'JSON opens formatted.', 'Bodies open exactly as sent.'),
+    toggleRow('passiveChecks', 'Run passive security checks',
+      'Checks responses your app already receives from your rules’ API origins for CORS, cookie and header problems, card numbers, stack traces and database errors. No extra requests are sent.', 'Passive checks are on.', 'Passive checks are off.'));
+}
+
+// ---------- Headers ----------
+function headersSection() {
+  const s = settings();
+  return section('headers', 'Header editing', null,
+    settingRow('Advanced header editing',
+      h('span', {}, 'Lets you edit Cookie, Origin, Referer, User-Agent and Sec-* request headers, and Set-Cookie on paused responses. Content-Length, Host and connection headers stay with Chrome. ',
+        h('strong', { text: 'Edited Origin and Cookie values are sent exactly as typed, so a test can look like a request from another site or user. Use it only on systems you are authorized to test.' })),
+      switchEl(s.advancedHeaders, 'Advanced header editing', () => saveSettings({ advancedHeaders: !s.advancedHeaders }, s.advancedHeaders ? 'Advanced header editing is off. Cookie, Origin, Referer and User-Agent are locked.' : 'Advanced header editing is on.'))));
+}
+
+// ---------- Rules ----------
+function rulesSection() {
+  const rules = state.rules || [];
+  const table = rules.length ? h('table', { class: 'ptable rules' },
+    h('thead', {}, h('tr', {}, ['On', 'Name', 'App', 'API', 'Method and path', 'Action', ''].map((t) => h('th', { text: t })))),
+    h('tbody', {}, rules.map((r) => h('tr', { class: r.enabled ? '' : 'off' },
+      h('td', {}, switchEl(r.enabled, `Rule ${r.name}`, () => saveRules(rules.map((x) => (x.id === r.id ? { ...x, enabled: !x.enabled } : x)), r.enabled ? `${r.name} is off.` : `${r.name} is on.`))),
+      h('td', { text: r.name }),
+      h('td', { class: 'mono', text: r.appOrigin }),
+      h('td', { class: 'mono', text: r.apiOrigin }),
+      h('td', { class: 'mono', text: `${r.method === 'ANY' ? 'Any' : r.method} ${r.path}` }),
+      h('td', { text: r.mode === 'mock' ? `Mock ${r.mock?.status || 200}` : { request: 'Pause requests', response: 'Pause responses', both: 'Pause both' }[r.stage || 'request'] }),
+      h('td', {}, h('button', { class: 'btn tiny ghost', type: 'button', text: 'Delete', onclick: () => {
+        if (confirm(`Delete the rule ${r.name}?`)) saveRules(rules.filter((x) => x.id !== r.id), 'Rule deleted.');
+      } })))))) : h('div', { class: 'empty' }, h('strong', { text: 'No rules yet' }), 'Add rules from the Pawse side panel, or import a rules file.');
+  return section('rules', 'Rules', 'Create and edit rules in the side panel, where Pawse can preview matches against the tab you have open. Here you can switch them, delete them, and share them as a file.',
+    table,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary', type: 'button', text: 'Export rules', disabled: !rules.length, onclick: () => {
+        download(`pawse-rules-${stamp()}.json`, JSON.stringify(exportRulesFile(rules), null, 2));
+        toast(`Exported ${rules.length} rule${rules.length > 1 ? 's' : ''}. The file holds origins, methods, paths and mock bodies; no credentials.`);
+      } }),
+      h('button', { class: 'btn', type: 'button', text: 'Import rules…', onclick: () => importFlow('rules') })),
+    h('p', { class: 'prow-help', text: 'Rule files are plain JSON. Check a file from someone else before importing it: every origin is validated, but a rule decides which of your requests Pawse pauses or mocks.' }));
+}
+
+// ---------- Backup ----------
+function backupSection() {
+  const n = Object.keys(state.index || {}).length;
+  return section('backup', 'Backup and restore', 'One file with your settings and rules, so you can move Pawse to another profile or share a full setup with your team.',
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: includeIndex, onchange: (e) => { includeIndex = e.target.checked; } }),
+      `Include the API index and your notes (${n} API${n === 1 ? '' : 's'}). The index holds endpoints, outcomes and notes only; never bodies or credentials.`),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary', type: 'button', text: 'Export settings', onclick: () => {
+        download(`pawse-settings-${stamp()}.json`, JSON.stringify(exportSettingsFile({ settings: settings(), rules: state.rules, index: state.index, includeIndex }), null, 2));
+        toast('Settings exported.');
+      } }),
+      h('button', { class: 'btn', type: 'button', text: 'Import settings…', onclick: () => importFlow('settings') })));
+}
+
+// ---------- Workspace ----------
+function workspaceSection() {
+  return section('workspace', 'Workspace', 'A full-tab view of the same data the side panel uses: API index, findings and request history, with reports you can copy or download. It reads this profile’s storage directly; nothing is uploaded.',
+    h('button', { class: 'btn primary', type: 'button', text: 'Open Workspace', onclick: openWorkspace }));
+}
+
+// ---------- Import ----------
+async function importFlow(expected) {
+  const file = await pickFile();
+  if (!file) return;
+  if (file.text == null) return toast('That file is larger than 5 MB.');
+  const res = parseImport(file.text);
+  if (!res.ok) return toast(res.error);
+  const form = $('importForm');
+  let mode = 'merge';
+  let applySettings = res.kind === 'settings' && !!res.settings;
+  let applyIndex = !!res.index?.length;
+  const existing = state.rules || [];
+  const preview = h('p', { class: 'hint' });
+  const updatePreview = () => {
+    const m = mergeRules(existing, res.rules, mode);
+    preview.textContent = mode === 'replace'
+      ? `Your ${existing.length} rule${existing.length === 1 ? '' : 's'} will be replaced by ${res.rules.length}.`
+      : `${m.added} rule${m.added === 1 ? '' : 's'} will be added${m.skipped ? `, ${m.skipped} already exist and will be skipped` : ''}.`;
+  };
+  const modeSeg = h('fieldset', { class: 'seg' }, h('legend', { text: 'Rules' }),
+    ['merge', 'replace'].map((m) => h('label', {}, h('input', { type: 'radio', name: 'imode', value: m, checked: m === mode, onchange: () => { mode = m; updatePreview(); } }), h('span', { text: m === 'merge' ? 'Add to my rules' : 'Replace my rules' }))));
+  updatePreview();
+  form.replaceChildren(
+    h('h2', { id: 'importTitle', text: `Import ${res.kind === 'settings' ? 'settings' : 'rules'} from ${file.name}` }),
+    expected === 'rules' && res.kind === 'settings' ? h('p', { class: 'hint', text: 'This is a settings file. Only its rules are imported here; use Import settings to apply the rest.' }) : null,
+    h('p', { class: 'hint', text: `${res.rules.length} valid rule${res.rules.length === 1 ? '' : 's'} found.` }),
+    res.errors.length ? h('div', { class: 'notice warn' }, h('div', {}, h('strong', { text: `${res.errors.length} item${res.errors.length > 1 ? 's' : ''} skipped` }), h('ul', {}, res.errors.slice(0, 8).map((e) => h('li', { text: e }))))) : null,
+    res.rules.length ? h('ul', { class: 'import-list' }, res.rules.slice(0, 12).map((r) => h('li', { class: 'mono', text: `${r.name}: ${r.method} ${r.apiOrigin}${r.path}${r.mode === 'mock' ? ' (mock)' : ''}` }))) : null,
+    res.rules.length ? modeSeg : null,
+    res.rules.length ? preview : null,
+    expected === 'settings' && res.settings ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: applySettings, onchange: (e) => { applySettings = e.target.checked; } }), 'Apply the settings in this file (timeout, redirects, formatting, checks, header editing, history)') : null,
+    expected === 'settings' && res.index?.length ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: applyIndex, onchange: (e) => { applyIndex = e.target.checked; } }), `Add ${res.index.length} API index entr${res.index.length === 1 ? 'y' : 'ies'} with notes and stars`) : null,
+    h('div', { class: 'row end' },
+      h('button', { class: 'btn ghost', value: 'cancel', type: 'submit', text: 'Cancel' }),
+      h('button', { class: 'btn primary', type: 'button', text: 'Import', onclick: async () => {
+        const done = [];
+        try {
+          if (res.rules.length) {
+            const m = mergeRules(existing, res.rules, mode);
+            await chrome.storage.local.set({ rules: m.rules });
+            done.push(mode === 'replace' ? `${m.rules.length} rules` : `${m.added} rule${m.added === 1 ? '' : 's'}`);
+          }
+          if (expected === 'settings' && applySettings && res.settings) {
+            if (res.settings.keepHistory && !settings().keepHistory && !confirm('This file turns on Save request history, which stores redacted requests on this device. Keep that on?')) res.settings.keepHistory = false;
+            await chrome.storage.local.set({ settings: res.settings });
+            done.push('settings');
+          }
+          if (expected === 'settings' && applyIndex && res.index?.length) {
+            const r = await call('indexImport', { entries: res.index });
+            done.push(`${r.added} API index entr${r.added === 1 ? 'y' : 'ies'}`);
+          }
+          $('importDialog').close();
+          toast(done.length ? `Imported ${done.join(', ')}.` : 'Nothing to import.');
+        } catch (e) { toast(e.message); }
+      } })));
+  $('importDialog').showModal();
+}
+
+if (location.hash) setTimeout(() => document.querySelector(location.hash)?.scrollIntoView(), 100);

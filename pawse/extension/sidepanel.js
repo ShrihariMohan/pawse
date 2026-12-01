@@ -1,9 +1,11 @@
 // Pawse side panel. Renders state pushed by the service worker and sends decisions back.
 // All request content is treated as untrusted text: it only ever reaches the DOM through textContent or .value.
 import { METHODS, normalizeOrigin, explainMatch, looksLikeTestHost } from './lib/match.js';
-import { isReadOnlyHeader, isSensitiveHeader, isJsonType, tryParseJson } from './lib/headers.js';
+import { isReadOnlyHeader, isReadOnlyResponseHeader, isSensitiveHeader, isSensitiveKey, isJsonType, tryParseJson } from './lib/headers.js';
 import { headerChanges, bodyChanges } from './lib/diff.js';
-import { FORMATS, OUTCOME_LABEL, buildRequestReport, buildIndexSummary, defaultTitle, responseLabel } from './lib/export.js';
+import { displayBody, prettyJson, minifyJson, queryChanges, validStatus } from './lib/body.js';
+import { DEFAULT_MOCK, sanitizeMock } from './lib/config.js';
+import { FORMATS, OUTCOME_LABEL, buildRequestReport, buildIndexSummary, buildFindingsReport, defaultTitle, responseLabel } from './lib/export.js';
 
 // ---------- DOM helper ----------
 function h(tag, attrs, ...kids) {
@@ -64,11 +66,13 @@ const ui = {
   ruleForm: null,
   indexQuery: '',
   indexFilter: 'all',
+  findingsQuery: '',
+  findingsFilter: 'open',
   openIndex: new Set(),
   peek: null,
   format: 'jira',
   exportCtx: null,
-  dirty: { rules: false, index: false },
+  dirty: { rules: false, index: false, findings: false },
 };
 
 function toast(text) {
@@ -92,7 +96,10 @@ const ago = (ts) => {
   return `${Math.round(s / 86400)} d ago`;
 };
 const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const SHORT = { 'forwarded-edited': 'Edited', 'forwarded-original': 'Original', dropped: 'Dropped', timeout: 'Timed out', released: 'Released', expired: 'Expired' };
+const SHORT = { 'forwarded-edited': 'Edited', 'forwarded-original': 'Original', dropped: 'Dropped', timeout: 'Timed out', released: 'Released', expired: 'Expired', 'response-edited': 'Edited', 'response-original': 'Passed', mocked: 'Mocked' };
+const VIEWS = ['intercept', 'rules', 'index', 'findings'];
+const openSettings = () => chrome.runtime.openOptionsPage();
+const openWorkspace = () => chrome.tabs.create({ url: chrome.runtime.getURL('workspace.html') });
 const pathOf = (url) => { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
 
 function browserLabel() {
@@ -120,6 +127,13 @@ function onState(state) {
   renderEditor();
   if (ui.view === 'rules') renderRules();
   if (ui.view === 'index') renderIndex();
+  if (ui.view === 'findings') renderFindings();
+  const open = Object.values(state.findings || {}).filter((f) => !f.dismissed);
+  const fc = $('findingsCount');
+  const serious = open.filter((f) => f.severity === 'high' || f.severity === 'medium').length;
+  fc.hidden = !open.length;
+  fc.textContent = String(open.length);
+  fc.classList.toggle('quiet', !serious);
 }
 
 // ---------- Top bar and tab line ----------
@@ -193,11 +207,13 @@ function renderNotices() {
 }
 
 // ---------- View tabs ----------
-for (const v of ['intercept', 'rules', 'index']) {
+for (const v of VIEWS) {
   $(`tab-${v}`).addEventListener('click', () => showView(v));
 }
+$('openSettings').addEventListener('click', openSettings);
+$('openWorkspace').addEventListener('click', openWorkspace);
 document.querySelector('.views').addEventListener('keydown', (e) => {
-  const order = ['intercept', 'rules', 'index'];
+  const order = VIEWS;
   const i = order.indexOf(ui.view);
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     const next = order[(i + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length];
@@ -207,13 +223,14 @@ document.querySelector('.views').addEventListener('keydown', (e) => {
 });
 function showView(v) {
   ui.view = v;
-  for (const x of ['intercept', 'rules', 'index']) {
+  for (const x of VIEWS) {
     $(`tab-${x}`).setAttribute('aria-selected', String(x === v));
     $(`tab-${x}`).tabIndex = x === v ? 0 : -1;
     $(`view-${x}`).hidden = x !== v;
   }
   if (v === 'rules') renderRules(true);
   if (v === 'index') renderIndex(true);
+  if (v === 'findings') renderFindings(true);
 }
 
 // ---------- Queue ----------
@@ -247,7 +264,7 @@ function renderQueue() {
         class: 'qrow paused', type: 'button', 'aria-current': String(ui.selected === r.id),
         onclick: () => select(r.id),
       },
-      h('span', { class: 'method', text: r.method }),
+      h('span', { class: 'method' }, r.method, r.stage === 'response' ? h('span', { class: 'pill resp', text: `RESP ${r.status}` }) : null),
       h('span', { class: 'qpath', text: pathOf(r.url), title: r.url }),
       h('span', { class: 'qmeta' }, r.state === 'submitting' ? h('span', { class: 'pill paused', text: 'Sending' }) : h('span', { class: 'timer', 'data-deadline': r.deadline, text: `${mmss(r.deadline - Date.now())} left` }))));
     }
@@ -272,9 +289,9 @@ function renderQueue() {
   if (recent.length) {
     rbox.append(h('div', { class: 'qhead' }, h('h3', { text: 'Recent' }), h('button', { class: 'linklike small', type: 'button', text: 'Clear', onclick: () => call('clearHistory') })));
     for (const s of recent) {
-      const cls = s.outcome === 'dropped' ? 'dropped' : s.blockedRedirect ? 'blocked' : ['timeout', 'expired', 'released'].includes(s.outcome) ? 'warn' : s.outcome === 'forwarded-edited' ? 'edited' : 'ok';
+      const cls = s.outcome === 'dropped' ? 'dropped' : s.blockedRedirect ? 'blocked' : ['timeout', 'expired', 'released'].includes(s.outcome) ? 'warn' : ['forwarded-edited', 'response-edited', 'mocked'].includes(s.outcome) ? 'edited' : 'ok';
       rbox.append(h('button', { class: 'qrow', type: 'button', 'aria-current': String(ui.selected === s.id), onclick: () => select(s.id) },
-        h('span', { class: 'method', text: s.method }),
+        h('span', { class: 'method' }, s.method, s.stage === 'response' ? h('span', { class: 'pill resp', text: 'RESP' }) : null),
         h('span', { class: 'qpath', text: pathOf(s.url), title: s.url }),
         h('span', { class: 'qmeta' }, h('span', { class: `pill ${cls}`, text: `${SHORT[s.outcome] || s.outcome}${s.status ? ' ' + s.status : ''}` }))));
     }
@@ -297,8 +314,23 @@ setInterval(() => {
 }, 1000);
 
 // ---------- Editor ----------
+const isResp = (rec) => rec.stage === 'response';
+const advanced = () => !!ui.state?.settings?.advancedHeaders;
+const autoFormat = () => ui.state?.settings?.autoFormat !== false;
+
 function draftFor(rec) {
-  if (!ui.drafts.has(rec.id)) ui.drafts.set(rec.id, rec.draft ? clone(rec.draft) : { body: rec.body, headers: rec.headers.map((x) => ({ ...x })) });
+  if (!ui.drafts.has(rec.id)) {
+    let d;
+    if (rec.draft) d = clone(rec.draft);
+    else if (isResp(rec)) d = { status: rec.status, body: displayBody(rec.respBody, autoFormat()), headers: rec.respHeaders.map((x) => ({ ...x })) };
+    else {
+      d = {
+        body: displayBody(rec.body, autoFormat()), headers: rec.headers.map((x) => ({ ...x })), query: (rec.query || []).map((x) => ({ ...x })),
+        catchResponse: false, mock: { status: 200, contentType: 'application/json', body: '{\n  "ok": true\n}' },
+      };
+    }
+    ui.drafts.set(rec.id, d);
+  }
   return ui.drafts.get(rec.id);
 }
 let draftTimer = null;
@@ -309,7 +341,14 @@ function saveDraft(rec) {
 
 function currentChanges(rec) {
   const d = draftFor(rec);
-  return { hc: headerChanges(rec.headers, d.headers.filter((x) => x.name.trim())), bc: rec.hasBody ? bodyChanges(rec.body, d.body) : [] };
+  const hs = d.headers.filter((x) => x.name.trim());
+  if (isResp(rec)) {
+    return {
+      hc: headerChanges(rec.respHeaders, hs), bc: bodyChanges(rec.respBody, d.body), qc: [],
+      sc: Number(d.status) !== rec.status ? [{ before: rec.status, after: Number(d.status) }] : [],
+    };
+  }
+  return { hc: headerChanges(rec.headers, hs), bc: rec.hasBody ? bodyChanges(rec.body, d.body) : [], qc: queryChanges(rec.query, d.query || []), sc: [] };
 }
 
 function renderEditor(force = false) {
@@ -317,7 +356,7 @@ function renderEditor(force = false) {
   const st = ui.state;
   const rec = st.paused.find((r) => r.id === ui.selected);
   const snap = !rec && st.completed.find((s) => s.id === ui.selected);
-  const key = rec ? `p:${rec.id}:${rec.state}:${ui.subtab}:${st.index[rec.endpointKey]?.intercept}` : snap ? `c:${snap.id}:${snap.status}:${snap.error}:${snap.blockedRedirect}:${snap.redirectedTo}` : '';
+  const key = rec ? `p:${rec.id}:${rec.state}:${ui.subtab}:${st.index[rec.endpointKey]?.intercept}:${advanced()}` : snap ? `c:${snap.id}:${snap.status}:${snap.error}:${snap.blockedRedirect}:${snap.redirectedTo}` : '';
   if (!force && key === ui.editorKey) return;
   // Don't rebuild under the tester's cursor.
   if (!force && rec && ui.editorKey.startsWith(`p:${rec.id}:paused:${ui.subtab}`) && rec.state === 'paused' && box.contains(document.activeElement)) return;
@@ -331,34 +370,46 @@ function pausedEditor(rec) {
   const d = draftFor(rec);
   const locked = rec.state !== 'paused';
   const idx = ui.state.index[rec.endpointKey];
+  const resp = isResp(rec);
+  const tabsFor = resp ? { body: 'Body', headers: 'Headers', changes: 'Changes' } : { body: 'Body', query: 'Query', headers: 'Headers', mock: 'Mock', changes: 'Changes' };
+  if (!tabsFor[ui.subtab]) ui.subtab = 'body';
 
+  const statusInput = resp ? h('input', {
+    class: 'status-input mono', type: 'number', min: '100', max: '599', value: String(d.status), disabled: locked, 'aria-label': 'Response status',
+    oninput: (e) => { d.status = e.target.value; refreshMarkers(rec); saveDraft(rec); },
+  }) : null;
   const dest = h('div', { class: 'dest' },
-    h('div', { class: 'url' }, h('strong', { text: rec.method + ' ' }), rec.url),
+    h('div', { class: 'url' }, resp ? h('span', { class: 'pill resp', text: 'Response' }) : null, h('strong', { text: ' ' + rec.method + ' ' }), rec.url),
     h('div', { class: 'sub' },
       h('span', { text: `Rule: ${rec.ruleName}` }),
+      resp ? h('label', { class: 'inline' }, 'Status ', statusInput, h('span', { class: 'muted', text: ` API sent ${rec.status}` })) : null,
       rec.isRedirectHop ? h('span', { class: 'pill warn', text: 'Redirect hop: Chrome sends the original body and headers' }) : null,
       rec.priorEdits && !locked ? h('button', { class: 'btn tiny', type: 'button', text: 'Apply previous edits', onclick: () => applyPriorEdits(rec) }) : null,
-      h('span', { text: 'Method and destination are fixed' })));
+      h('span', { text: resp ? 'The app is waiting for this response' : 'Method and path are fixed; the query is editable' })));
 
-  const tabs = h('div', { class: 'subtabs', role: 'tablist', 'aria-label': 'Request parts' });
+  const tabs = h('div', { class: 'subtabs', role: 'tablist', 'aria-label': resp ? 'Response parts' : 'Request parts' });
   const pane = h('div', { class: 'pane', role: 'tabpanel' });
-  const labels = { body: 'Body', headers: 'Headers', changes: 'Changes' };
-  for (const t of Object.keys(labels)) {
+  for (const t of Object.keys(tabsFor)) {
     tabs.append(h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(ui.subtab === t), id: `sub-${t}`,
       onclick: () => { ui.subtab = t; renderEditor(true); },
-    }, labels[t], t === 'changes' ? h('span', { class: 'chg-count' }) : null));
+    }, tabsFor[t], t === 'changes' ? h('span', { class: 'chg-count' }) : t === 'query' && rec.query?.length ? h('span', { class: 'muted', text: ` ${rec.query.length}` }) : null));
   }
 
-  if (ui.subtab === 'body') pane.append(bodyPane(rec, d, locked));
+  if (ui.subtab === 'body') pane.append(resp ? bodyPane(rec, d, locked, rec.respBody, rec.respContentType, 'Response body') : bodyPane(rec, d, locked, rec.body, rec.contentType, 'Request body'));
+  else if (ui.subtab === 'query') pane.append(queryPane(rec, d, locked));
   else if (ui.subtab === 'headers') pane.append(headersPane(rec, d, locked));
+  else if (ui.subtab === 'mock') pane.append(mockPane(rec, d, locked));
   else pane.append(changesPane(rec));
 
   const fwd = h('button', { class: 'btn primary mint', type: 'button', id: 'fwdBtn', disabled: locked, onclick: () => decide(rec, 'forward') }, 'Forward');
   const decideBar = h('div', { class: 'decide' },
     fwd,
-    h('button', { class: 'btn', type: 'button', disabled: locked, onclick: () => decide(rec, 'original'), text: 'Forward original' }),
+    h('button', { class: 'btn', type: 'button', disabled: locked, onclick: () => decide(rec, 'original'), text: resp ? 'Pass original' : 'Forward original' }),
     h('button', { class: 'btn danger drop', type: 'button', disabled: locked, onclick: () => decide(rec, 'drop'), text: 'Drop' }));
+  const catchRow = resp ? null : h('label', { class: 'check catch' },
+    h('input', { type: 'checkbox', checked: d.catchResponse, disabled: locked, onchange: (e) => { d.catchResponse = e.target.checked; saveDraft(rec); } }),
+    'Also pause the response when it comes back');
 
   const pausing = idx?.intercept !== false;
   const toggle = h('div', { class: 'endpoint-toggle' },
@@ -371,7 +422,7 @@ function pausedEditor(rec) {
     }, h('span', { class: 'track', 'aria-hidden': 'true' }, h('span', { class: 'thumb' }))));
 
   queueMicrotask(() => refreshMarkers(rec));
-  return [dest, tabs, pane, toggle, decideBar];
+  return [dest, tabs, pane, toggle, catchRow ? h('div', { class: 'catch-row' }, catchRow) : null, decideBar].filter(Boolean);
 }
 
 function applyPriorEdits(rec) {
@@ -383,7 +434,7 @@ function applyPriorEdits(rec) {
     else if (i >= 0) d.headers[i] = { ...d.headers[i], value: c.after };
     else d.headers.push({ name: c.name, value: c.after });
   }
-  if (prior.body != null && rec.hasBody) d.body = prior.body;
+  if (prior.body != null && rec.hasBody) d.body = displayBody(prior.body, autoFormat());
   saveDraft(rec);
   ui.subtab = 'changes';
   renderEditor(true);
@@ -391,26 +442,26 @@ function applyPriorEdits(rec) {
 }
 
 function refreshMarkers(rec) {
-  const { hc, bc } = currentChanges(rec);
-  const n = hc.length + bc.filter((c) => c.kind !== 'reformatted').length;
+  const { hc, bc, qc, sc } = currentChanges(rec);
+  const n = hc.length + bc.filter((c) => c.kind !== 'reformatted').length + qc.length + sc.length;
   const cc = document.querySelector('.chg-count');
   if (cc) cc.textContent = n ? ` (${n})` : '';
   const fwd = $('fwdBtn');
-  if (fwd) fwd.textContent = n ? 'Forward with edits' : 'Forward';
+  if (fwd) fwd.textContent = isResp(rec) ? (n ? 'Send edited response' : 'Pass response') : n ? 'Forward with edits' : 'Forward';
 }
 
-function bodyPane(rec, d, locked) {
-  if (!rec.hasBody) return h('p', { class: 'muted', text: 'This request has no body. You can still edit its headers.' });
-  const json = isJsonType(rec.contentType) || tryParseJson(rec.body ?? '').ok;
+function bodyPane(rec, d, locked, original, contentType, label) {
+  if (!isResp(rec) && !rec.hasBody) return h('p', { class: 'muted', text: 'This request has no body. You can still edit its query and headers.' });
+  const json = isJsonType(contentType) || tryParseJson(original ?? '').ok;
   const syntax = h('div', { class: 'syntax', 'aria-live': 'polite' });
   const check = () => {
     if (!json) { syntax.textContent = ''; return; }
-    const p = tryParseJson(d.body);
+    const p = tryParseJson(d.body ?? '');
     syntax.className = `syntax ${p.ok ? 'good' : 'bad'}`;
-    syntax.textContent = p.ok ? 'Valid JSON' : `JSON error: ${p.error}. You can still forward it as written.`;
+    syntax.textContent = p.ok ? 'Valid JSON' : `JSON error: ${p.error}. You can still send it as written.`;
   };
   const ta = h('textarea', {
-    class: 'body-editor', spellcheck: 'false', 'aria-label': 'Request body', value: d.body ?? '', readonly: locked,
+    class: 'body-editor', spellcheck: 'false', 'aria-label': label, value: d.body ?? '', readonly: locked,
     oninput: (e) => { d.body = e.target.value; check(); refreshMarkers(rec); saveDraft(rec); },
   });
   ta.addEventListener('keydown', (e) => {
@@ -422,42 +473,56 @@ function bodyPane(rec, d, locked) {
     }
   });
   check();
+  const setBody = (v) => { d.body = v; ta.value = d.body ?? ''; check(); refreshMarkers(rec); saveDraft(rec); };
   const tools = h('div', { class: 'row', style: 'margin-top:8px' },
     json ? h('button', { class: 'btn tiny', type: 'button', disabled: locked, text: 'Format JSON', onclick: () => {
-      const p = tryParseJson(d.body);
-      if (!p.ok) return toast('Fix the JSON error before formatting.');
-      d.body = JSON.stringify(p.value, null, 2); ta.value = d.body; check(); refreshMarkers(rec); saveDraft(rec);
+      if (!tryParseJson(d.body ?? '').ok) return toast('Fix the JSON error before formatting.');
+      setBody(prettyJson(d.body));
     } }) : null,
-    h('button', { class: 'btn tiny ghost', type: 'button', disabled: locked, text: 'Reset body', onclick: () => {
-      d.body = rec.body; ta.value = d.body ?? ''; check(); refreshMarkers(rec); saveDraft(rec);
-    } }),
+    json ? h('button', { class: 'btn tiny ghost', type: 'button', disabled: locked, text: 'Compact', onclick: () => {
+      if (!tryParseJson(d.body ?? '').ok) return toast('Fix the JSON error first.');
+      setBody(minifyJson(d.body));
+    } }) : null,
+    h('button', { class: 'btn tiny ghost', type: 'button', disabled: locked, text: 'Reset body', onclick: () => setBody(displayBody(original, autoFormat())) }),
     h('span', { class: 'spacer' }),
-    h('span', { class: 'muted small', text: rec.contentType || 'No content type' }));
-  return h('div', {}, ta, syntax, tools);
+    h('span', { class: 'muted small', text: contentType || 'No content type' }));
+  const note = json && autoFormat() ? h('p', { class: 'muted small', style: 'margin:6px 0 0', text: 'Shown formatted. If you only change whitespace, Pawse sends the original bytes.' }) : null;
+  return h('div', {}, ta, syntax, tools, note);
 }
 
-function headersPane(rec, d, locked) {
-  const list = h('div', { class: 'hdr-list' });
-  d.headers.forEach((hd, i) => {
-    const revealKey = `${rec.id}:${hd.name.toLowerCase()}`;
-    const masked = isSensitiveHeader(hd.name) && !ui.reveal.has(revealKey);
-    if (isReadOnlyHeader(hd.name)) {
-      list.append(h('div', { class: 'hdr locked', title: 'Chrome manages this header' },
-        h('span', { class: 'hname', text: hd.name }),
-        h('span', { class: 'hval', text: masked ? '••••••••' : hd.value }),
+function kvRows(list, locked, rec, { readOnly = () => false, sensitive = () => false, nameLabel = 'Name', onChange }) {
+  const box = h('div', { class: 'hdr-list' });
+  list.forEach((row, i) => {
+    const revealKey = `${rec.id}:${row.name.toLowerCase()}`;
+    const masked = sensitive(row.name) && !ui.reveal.has(revealKey);
+    if (readOnly(row.name)) {
+      box.append(h('div', { class: 'hdr locked', title: 'Chrome manages this header' },
+        h('span', { class: 'hname', text: row.name }),
+        h('span', { class: 'hval', text: masked ? '••••••••' : row.value }),
         h('span', { class: 'lock', text: 'Chrome' })));
       return;
     }
-    const name = h('input', { value: hd.name, 'aria-label': 'Header name', spellcheck: 'false', disabled: locked,
-      oninput: (e) => { hd.name = e.target.value; refreshMarkers(rec); saveDraft(rec); } });
-    const val = h('input', { value: hd.value, 'aria-label': `${hd.name || 'Header'} value`, spellcheck: 'false', type: masked ? 'password' : 'text', autocomplete: 'off', disabled: locked,
-      oninput: (e) => { hd.value = e.target.value; refreshMarkers(rec); saveDraft(rec); } });
+    const name = h('input', { value: row.name, 'aria-label': nameLabel, spellcheck: 'false', disabled: locked,
+      oninput: (e) => { row.name = e.target.value; onChange(); } });
+    const val = h('input', { value: row.value, 'aria-label': `${row.name || nameLabel} value`, spellcheck: 'false', type: masked ? 'password' : 'text', autocomplete: 'off', disabled: locked,
+      oninput: (e) => { row.value = e.target.value; onChange(); } });
     const actions = h('div', { class: 'hdr-actions' },
-      isSensitiveHeader(hd.name) ? h('button', { class: 'icon-btn', type: 'button', text: masked ? 'Show' : 'Hide', 'aria-label': `${masked ? 'Show' : 'Hide'} ${hd.name} value`,
+      sensitive(row.name) ? h('button', { class: 'icon-btn', type: 'button', text: masked ? 'Show' : 'Hide', 'aria-label': `${masked ? 'Show' : 'Hide'} ${row.name} value`,
         onclick: () => { masked ? ui.reveal.add(revealKey) : ui.reveal.delete(revealKey); renderEditor(true); } }) : null,
-      h('button', { class: 'icon-btn remove', type: 'button', text: 'Remove', disabled: locked, 'aria-label': `Remove ${hd.name}`,
-        onclick: () => { d.headers.splice(i, 1); saveDraft(rec); renderEditor(true); } }));
-    list.append(h('div', { class: 'hdr' }, name, val, actions));
+      h('button', { class: 'icon-btn remove', type: 'button', text: 'Remove', disabled: locked, 'aria-label': `Remove ${row.name}`,
+        onclick: () => { list.splice(i, 1); onChange(); renderEditor(true); } }));
+    box.append(h('div', { class: 'hdr' }, name, val, actions));
+  });
+  return box;
+}
+
+function headersPane(rec, d, locked) {
+  const resp = isResp(rec);
+  const adv = advanced();
+  const onChange = () => { refreshMarkers(rec); saveDraft(rec); };
+  const list = kvRows(d.headers, locked, rec, {
+    readOnly: (n) => (resp ? isReadOnlyResponseHeader(n, adv) : isReadOnlyHeader(n, adv)),
+    sensitive: isSensitiveHeader, nameLabel: 'Header name', onChange,
   });
   const tools = h('div', { class: 'row', style: 'margin-top:10px' },
     h('button', { class: 'btn tiny', type: 'button', disabled: locked, text: 'Add header', onclick: () => {
@@ -465,44 +530,97 @@ function headersPane(rec, d, locked) {
       const inputs = document.querySelectorAll('.hdr:not(.locked) input'); inputs[inputs.length - 2]?.focus();
     } }),
     h('button', { class: 'btn tiny ghost', type: 'button', disabled: locked, text: 'Reset headers', onclick: () => {
-      d.headers = rec.headers.map((x) => ({ ...x })); saveDraft(rec); renderEditor(true);
+      d.headers = (resp ? rec.respHeaders : rec.headers).map((x) => ({ ...x })); saveDraft(rec); renderEditor(true);
     } }));
-  const note = h('p', { class: 'muted small', style: 'margin:10px 0 0' }, 'Cookies stay with Chrome and aren’t listed here. Credential values are masked until you show them.');
+  const note = h('p', { class: 'muted small', style: 'margin:10px 0 0' },
+    adv
+      ? (resp ? 'Advanced header editing is on: Set-Cookie can be changed. Content-Length and encoding are recomputed by Chrome.' : 'Advanced header editing is on: Cookie, Origin, Referer and User-Agent can be changed. Credential values are masked until you show them.')
+      : (resp ? 'Set-Cookie is locked. ' : 'Cookie, Origin, Referer and User-Agent are locked. '),
+    adv ? null : h('button', { class: 'linklike small', type: 'button', text: 'Turn on Advanced header editing in Settings', onclick: openSettings }));
   return h('div', {}, list, tools, note);
 }
 
-function changeList(hc, bc) {
+function queryPane(rec, d, locked) {
+  const onChange = () => { refreshMarkers(rec); saveDraft(rec); };
+  const list = d.query.length ? kvRows(d.query, locked, rec, { sensitive: isSensitiveKey, nameLabel: 'Parameter name', onChange }) : h('p', { class: 'muted', text: 'This request has no query string. Add a parameter to send one.' });
+  const tools = h('div', { class: 'row', style: 'margin-top:10px' },
+    h('button', { class: 'btn tiny', type: 'button', disabled: locked, text: 'Add parameter', onclick: () => {
+      d.query.push({ name: '', value: '' }); saveDraft(rec); renderEditor(true);
+      const inputs = document.querySelectorAll('.hdr:not(.locked) input'); inputs[inputs.length - 2]?.focus();
+    } }),
+    h('button', { class: 'btn tiny ghost', type: 'button', disabled: locked, text: 'Reset query', onclick: () => {
+      d.query = (rec.query || []).map((x) => ({ ...x })); saveDraft(rec); renderEditor(true);
+    } }));
+  return h('div', {}, list, tools, h('p', { class: 'muted small', style: 'margin:10px 0 0', text: 'Values are shown decoded and re-encoded when sent.' }));
+}
+
+function mockPane(rec, d, locked) {
+  const m = d.mock;
+  const save = () => saveDraft(rec);
+  const statusIn = h('input', { class: 'mono', type: 'number', min: '100', max: '599', value: String(m.status), disabled: locked, oninput: (e) => { m.status = e.target.value; save(); } });
+  const ctIn = h('input', { class: 'mono', value: m.contentType, disabled: locked, oninput: (e) => { m.contentType = e.target.value; save(); } });
+  const bodyIn = h('textarea', { class: 'body-editor', spellcheck: 'false', value: m.body, readonly: locked, 'aria-label': 'Mock response body', oninput: (e) => { m.body = e.target.value; save(); } });
+  return h('div', { class: 'form flat' },
+    h('p', { class: 'muted small', style: 'margin:0', text: 'Answer this request yourself. The API is not contacted; the app receives this response.' }),
+    h('div', { class: 'two' }, h('label', { class: 'field' }, 'Status', statusIn), h('label', { class: 'field' }, 'Content type', ctIn)),
+    h('label', { class: 'field' }, 'Body', bodyIn),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary', type: 'button', disabled: locked, text: 'Respond with mock', onclick: () => decide(rec, 'mock') }),
+      h('span', { class: 'muted small', text: 'For every call, add a rule with mode Mock.' })));
+}
+
+function changeList(hc, bc, qc = [], sc = [], prefix = '') {
   const items = [];
+  for (const c of sc) items.push(h('li', {}, h('span', { class: 'kind changed', text: 'changed' }), h('span', { class: 'what', text: 'Status' }), h('span', { class: 'detail', text: `${c.before}  →  ${c.after}` })));
+  for (const c of qc) {
+    const detail = c.sensitive ? (c.kind === 'removed' ? 'Parameter removed' : 'Value masked') : c.kind === 'removed' ? `was ${c.before ?? ''}` : c.kind === 'added' ? c.after ?? '' : `${c.before ?? ''}  →  ${c.after ?? ''}`;
+    items.push(h('li', {}, h('span', { class: `kind ${c.kind}`, text: c.kind }), h('span', { class: 'what', text: `?${c.name}` }), h('span', { class: 'detail', text: detail })));
+  }
   for (const c of hc) {
     const detail = c.sensitive
       ? (c.kind === 'removed' ? 'Header removed' : c.kind === 'added' ? 'New value, masked' : 'Value changed, masked')
       : c.kind === 'removed' ? `was ${c.before ?? ''}` : c.kind === 'added' ? c.after ?? '' : `${c.before ?? ''}  →  ${c.after ?? ''}`;
-    items.push(h('li', {}, h('span', { class: `kind ${c.kind}`, text: c.kind }), h('span', { class: 'what', text: c.name }), h('span', { class: 'detail', text: detail })));
+    items.push(h('li', {}, h('span', { class: `kind ${c.kind}`, text: c.kind }), h('span', { class: 'what', text: prefix + c.name }), h('span', { class: 'detail', text: detail })));
   }
   for (const c of bc) {
-    const detail = c.kind === 'reformatted' ? 'Whitespace only' : c.kind === 'removed' ? `was ${c.before}` : c.kind === 'added' ? c.after : `${c.before}  →  ${c.after}`;
-    items.push(h('li', {}, h('span', { class: `kind ${c.kind}`, text: c.kind }), h('span', { class: 'what', text: c.path === '(body)' ? 'Body' : c.path }), h('span', { class: 'detail', text: detail })));
+    const detail = c.kind === 'reformatted' ? 'Whitespace only, original bytes are sent' : c.kind === 'removed' ? `was ${c.before}` : c.kind === 'added' ? c.after : `${c.before}  →  ${c.after}`;
+    items.push(h('li', {}, h('span', { class: `kind ${c.kind}`, text: c.kind }), h('span', { class: 'what', text: c.path === '(body)' ? `${prefix}Body` : prefix + c.path }), h('span', { class: 'detail', text: detail })));
   }
   return items;
 }
 
 function changesPane(rec) {
-  const { hc, bc } = currentChanges(rec);
-  if (!hc.length && !bc.length) return h('p', { class: 'muted', text: 'No edits. Forward sends the original request.' });
-  return h('ul', { class: 'changes' }, changeList(hc, bc));
+  const { hc, bc, qc, sc } = currentChanges(rec);
+  const real = bc.filter((c) => c.kind !== 'reformatted');
+  if (!hc.length && !real.length && !qc.length && !sc.length) return h('p', { class: 'muted', text: isResp(rec) ? 'No edits. The app receives the response the API sent.' : 'No edits. Forward sends the original request.' });
+  return h('ul', { class: 'changes' }, changeList(hc, real, qc, sc));
 }
 
 async function decide(rec, action) {
   const d = draftFor(rec);
-  if (action === 'forward' && rec.hasBody && (isJsonType(rec.contentType)) && !tryParseJson(d.body).ok) {
-    toast('Forwarding body with a JSON syntax error, as written.');
+  const ct = isResp(rec) ? rec.respContentType : rec.contentType;
+  if (action === 'forward' && (isResp(rec) || rec.hasBody) && isJsonType(ct) && !tryParseJson(d.body ?? '').ok) {
+    toast('Sending a body with a JSON syntax error, as written.');
   }
-  const edits = action === 'forward' ? { body: d.body, headers: d.headers.filter((x) => x.name.trim()) } : {};
+  let edits = {};
+  if (isResp(rec)) {
+    if (action === 'forward') {
+      if (!validStatus(d.status)) return toast('Enter a status between 100 and 599.');
+      edits = { status: Number(d.status), body: d.body, headers: d.headers.filter((x) => x.name.trim()) };
+    }
+  } else if (action === 'forward') edits = { body: d.body, headers: d.headers.filter((x) => x.name.trim()), query: d.query, catchResponse: d.catchResponse };
+  else if (action === 'original') edits = { catchResponse: d.catchResponse };
+  else if (action === 'mock') {
+    if (!validStatus(d.mock.status)) return toast('Enter a status between 100 and 599.');
+    edits = { mock: { status: Number(d.mock.status), headers: [{ name: 'Content-Type', value: d.mock.contentType }], body: d.mock.body } };
+  }
   const snap = await act(() => call('decide', { id: rec.id, action, edits }));
   if (snap) {
     ui.selected = snap.id;
-    const label = { forward: snap.outcome === 'forwarded-edited' ? 'Forwarded with edits.' : 'Forwarded unchanged.', original: 'Forwarded original.', drop: 'Dropped.' }[action];
-    toast(label);
+    const label = isResp(rec)
+      ? { forward: snap.outcome === 'response-edited' ? 'Sent the edited response to the app.' : 'Passed the response unchanged.', original: 'Passed the original response.', drop: 'Dropped the response.' }[action]
+      : { forward: snap.outcome === 'forwarded-edited' ? 'Forwarded with edits.' : 'Forwarded unchanged.', original: 'Forwarded original.', drop: 'Dropped.', mock: `Answered with a mocked ${snap.status}.` }[action];
+    toast(snap.outcome === 'expired' ? snap.error : label);
     const next = ui.state.paused.filter((r) => r.state === 'paused' && r.id !== rec.id).sort((a, b) => a.pausedAt - b.pausedAt)[0];
     if (next) ui.selected = next.id;
     renderQueue();
@@ -512,25 +630,42 @@ async function decide(rec, action) {
 
 function completedView(s) {
   const outcome = OUTCOME_LABEL[s.outcome] || s.outcome;
+  const resp = s.stage === 'response';
   const dest = h('div', { class: 'dest' },
-    h('div', { class: 'url' }, h('strong', { text: s.method + ' ' }), s.url),
-    h('div', { class: 'sub' }, h('span', { class: `pill ${s.outcome === 'dropped' ? 'dropped' : 'ok'}`, text: outcome }), h('span', { text: `Response: ${responseLabel(s)}` })));
+    h('div', { class: 'url' }, resp ? h('span', { class: 'pill resp', text: 'Response' }) : null, h('strong', { text: ' ' + s.method + ' ' }), s.sentUrl || s.url),
+    h('div', { class: 'sub' }, h('span', { class: `pill ${s.outcome === 'dropped' ? 'dropped' : 'ok'}`, text: outcome }), h('span', { text: `${resp ? 'App received' : 'Response'}: ${responseLabel(s)}` })));
   const kv = h('dl', { class: 'kv' },
     h('dt', { text: 'Rule' }), h('dd', { text: s.ruleName || '' }),
     h('dt', { text: 'Paused' }), h('dd', { text: new Date(s.pausedAt).toLocaleTimeString() }),
     h('dt', { text: 'Decided' }), h('dd', { text: new Date(s.decidedAt).toLocaleTimeString() }),
+    resp ? [h('dt', { text: 'API sent' }), h('dd', { text: String(s.originalStatus) })] : null,
     s.redirectedTo ? [h('dt', { text: 'Redirected' }), h('dd', { text: s.redirectedTo })] : null,
     s.blockedRedirect ? [h('dt', { text: 'Blocked' }), h('dd', { text: s.blockedRedirect })] : null,
     s.error ? [h('dt', { text: 'Note' }), h('dd', { text: s.error })] : null);
   const pane = h('div', { class: 'pane' }, kv);
-  const items = changeList(s.headerChanges || [], s.bodyChanges || []);
-  pane.append(h('div', { class: 'section-title', text: 'Changes' }), items.length ? h('ul', { class: 'changes' }, items) : h('p', { class: 'muted small', style: 'margin:0', text: s.outcome === 'forwarded-edited' ? '' : 'No edits.' }));
-  if (s.sentHeaders) {
-    pane.append(h('div', { class: 'section-title', text: 'Headers sent (credentials redacted)' }),
-      h('pre', { class: 'code', text: s.sentHeaders.map((x) => `${x.name}: ${x.value}`).join('\n') }));
+  const r = s.responseChanges;
+  const items = resp && r
+    ? changeList(r.headerChanges || [], (r.bodyChanges || []).filter((c) => c.kind !== 'reformatted'), [], r.statusBefore !== r.statusAfter ? [{ before: r.statusBefore, after: r.statusAfter }] : [])
+    : changeList(s.headerChanges || [], (s.bodyChanges || []).filter((c) => c.kind !== 'reformatted'), s.queryChanges || []);
+  pane.append(h('div', { class: 'section-title', text: 'Changes' }), items.length ? h('ul', { class: 'changes' }, items) : h('p', { class: 'muted small', style: 'margin:0', text: 'No edits.' }));
+  if (resp || s.outcome === 'mocked') {
+    if (s.responseHeaders?.length) pane.append(h('div', { class: 'section-title', text: 'Response headers the app received (credentials redacted)' }), h('pre', { class: 'code', text: s.responseHeaders.map((x) => `${x.name}: ${x.value}`).join('\n') }));
+    const rb = s.sentResponseBody ?? s.originalResponseBody;
+    if (rb) pane.append(h('div', { class: 'section-title', text: 'Response body the app received (secret fields redacted)' }), h('pre', { class: 'code', text: rb }));
+  } else {
+    if (s.sentHeaders) {
+      pane.append(h('div', { class: 'section-title', text: 'Headers sent (credentials redacted)' }),
+        h('pre', { class: 'code', text: s.sentHeaders.map((x) => `${x.name}: ${x.value}`).join('\n') }));
+    }
+    const body = s.sentBody ?? s.originalBody;
+    if (body) pane.append(h('div', { class: 'section-title', text: s.sentBody != null ? 'Body sent (secret fields redacted)' : 'Original body (secret fields redacted)' }), h('pre', { class: 'code', text: body }));
   }
-  const body = s.sentBody ?? s.originalBody;
-  if (body) pane.append(h('div', { class: 'section-title', text: s.sentBody != null ? 'Body sent (secret fields redacted)' : 'Original body (secret fields redacted)' }), h('pre', { class: 'code', text: body }));
+  const fs = Object.values(ui.state.findings || {}).filter((f) => f.endpointKey === s.endpointKey && !f.dismissed);
+  if (fs.length) {
+    pane.append(h('div', { class: 'section-title', text: `Security findings for this API (${fs.length})` }),
+      h('ul', { class: 'flist' }, fs.slice(0, 5).map((f) => h('li', {}, h('span', { class: `sev ${f.severity}`, text: f.severity }), h('span', { text: f.title })))),
+      h('button', { class: 'linklike small', type: 'button', text: 'Open Findings', onclick: () => { ui.findingsQuery = s.pathTemplate; showView('findings'); } }));
+  }
   const actions = h('div', { class: 'decide' },
     h('button', { class: 'btn primary', type: 'button', text: 'Copy report', onclick: () => openExport({ kind: 'request', snap: s }) }),
     h('button', { class: 'btn', type: 'button', text: 'Show in API index', onclick: () => { ui.indexQuery = s.pathTemplate; ui.openIndex.add(s.endpointKey); showView('index'); } }));
@@ -541,8 +676,11 @@ function completedView(s) {
 function openRuleForm(rule, testUrl) {
   const appGuess = ui.state?.armed?.origin || ui.peek?.origin || '';
   ui.ruleForm = rule ? { ...rule, testUrl: testUrl || rule.apiOrigin + samplePath(rule.path) } : {
-    id: null, name: '', appOrigin: appGuess, apiOrigin: '', method: 'ANY', path: '/api/**', testUrl: '', enabled: true,
+    id: null, name: '', appOrigin: appGuess, apiOrigin: '', method: 'ANY', path: '/api/**', testUrl: '', enabled: true, stage: 'request', mode: 'pause',
   };
+  ui.ruleForm.stage ||= 'request';
+  ui.ruleForm.mode ||= 'pause';
+  ui.ruleForm.mock = sanitizeMock(ui.ruleForm.mock || DEFAULT_MOCK);
   renderRules(true);
   setTimeout(() => document.querySelector('#ruleName')?.focus(), 0);
 }
@@ -589,11 +727,17 @@ function renderRules(force = false) {
           if (confirm(`Delete the rule ${r.name}?`)) saveRules(st.rules.filter((x) => x.id !== r.id), 'Rule deleted.');
         } })),
       h('div', { class: 'card-line', text: `${r.method === 'ANY' ? 'Any method' : r.method}  ${r.path}` }),
+      h('div', { class: 'card-tags' },
+        r.mode === 'mock'
+          ? h('span', { class: 'pill edited', text: `Mock ${r.mock?.status || 200}${r.mock?.delayMs ? `, ${r.mock.delayMs} ms` : ''}` })
+          : h('span', { class: 'pill ok', text: { request: 'Pauses requests', response: 'Pauses responses', both: 'Pauses requests and responses' }[r.stage || 'request'] })),
       h('dl', { class: 'card-origins' },
         h('dt', { text: 'App' }), h('dd', { text: r.appOrigin }),
         h('dt', { text: 'API' }), h('dd', { text: r.apiOrigin }))));
   }
-  view.append(cards, settingsBlock());
+  view.append(cards, h('div', { class: 'settings-link' },
+    h('p', { class: 'muted small', style: 'margin:0', text: 'Release timeout, redirect blocking, header editing, and rule import/export are in Settings.' }),
+    h('button', { class: 'btn tiny', type: 'button', text: 'Open Settings', onclick: openSettings })));
 }
 
 function ruleForm() {
@@ -622,6 +766,28 @@ function ruleForm() {
 
   const methodSel = h('select', { id: 'ruleMethod', onchange: bind('method') }, METHODS.map((m) => h('option', { value: m, text: m === 'ANY' ? 'Any' : m })));
   methodSel.value = f.method;
+  const mockBox = h('div', { class: 'mock-fields' });
+  const renderMock = () => {
+    mockBox.replaceChildren();
+    if (f.mode !== 'mock') return;
+    const m = f.mock;
+    mockBox.append(
+      h('div', { class: 'two' },
+        h('label', { class: 'field' }, 'Status', h('input', { class: 'mono', type: 'number', min: '100', max: '599', value: String(m.status), oninput: (e) => { m.status = e.target.value; } })),
+        h('label', { class: 'field' }, 'Content type', h('input', { class: 'mono', value: m.contentType, oninput: (e) => { m.contentType = e.target.value; } }))),
+      h('label', { class: 'field' }, 'Body', h('textarea', { class: 'mono', rows: '4', spellcheck: 'false', value: m.body, oninput: (e) => { m.body = e.target.value; } })),
+      h('label', { class: 'field' }, 'Delay (ms)', h('input', { class: 'mono', type: 'number', min: '0', max: '30000', step: '100', value: String(m.delayMs), oninput: (e) => { m.delayMs = e.target.value; } }),
+        h('span', { class: 'help', text: 'Simulates a slow API. The API is never contacted while this rule is on.' })));
+  };
+  const stageSel = h('select', { onchange: (e) => { f.stage = e.target.value; } },
+    h('option', { value: 'request', text: 'Requests' }), h('option', { value: 'response', text: 'Responses' }), h('option', { value: 'both', text: 'Requests and responses' }));
+  stageSel.value = f.stage;
+  const modeSel = h('select', { onchange: (e) => { f.mode = e.target.value; stageWrap.hidden = f.mode === 'mock'; renderMock(); } },
+    h('option', { value: 'pause', text: 'Pause for me to edit' }), h('option', { value: 'mock', text: 'Mock: answer without calling the API' }));
+  modeSel.value = f.mode;
+  const stageWrap = h('label', { class: 'field' }, 'Pause', stageSel);
+  stageWrap.hidden = f.mode === 'mock';
+  renderMock();
   const form = h('form', { class: 'form', onsubmit: (e) => { e.preventDefault(); submitRule(); } },
     h('h3', { text: f.id ? 'Edit rule' : 'New rule' }),
     h('label', { class: 'field' }, 'Name', h('input', { id: 'ruleName', value: f.name, placeholder: 'Orders API', oninput: bind('name') })),
@@ -634,6 +800,8 @@ function ruleForm() {
     h('p', { class: 'help small muted', style: 'margin:-4px 0 0', text: 'Exact path, or use :id for one segment, * within a segment, ** for anything. Query strings are ignored.' }),
     h('label', { class: 'field' }, 'Example URL', h('input', { class: 'mono', value: f.testUrl, placeholder: 'Optional. Defaults to a sample of the path', oninput: bind('testUrl') })),
     preview,
+    h('div', { class: 'two wide' }, h('label', { class: 'field' }, 'Action', modeSel), stageWrap),
+    mockBox,
     h('div', { class: 'row end' },
       h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: () => { ui.ruleForm = null; renderRules(true); } }),
       h('button', { class: 'btn primary', type: 'submit', text: f.id ? 'Save rule' : 'Add rule' })));
@@ -651,33 +819,16 @@ function submitRule() {
   const b = normalizeOrigin(f.apiOrigin);
   if (!a.ok || !b.ok) return toast('Fix the origins before saving.');
   if (!f.path?.trim()) return toast('Add a path. Use /** to pause every path on this API.');
+  if (f.mode === 'mock' && !validStatus(f.mock.status)) return toast('Enter a mock status between 100 and 599.');
   const rule = {
     id: f.id || crypto.randomUUID(), name: f.name.trim() || `${f.method === 'ANY' ? 'Any' : f.method} ${f.path.trim()}`,
     enabled: f.enabled !== false, appOrigin: a.origin, apiOrigin: b.origin, method: f.method, path: f.path.trim(), createdAt: f.createdAt || Date.now(),
+    stage: f.stage || 'request', mode: f.mode || 'pause',
   };
+  if (rule.mode === 'mock') rule.mock = sanitizeMock(f.mock);
   const rules = ui.state.rules.some((r) => r.id === rule.id) ? ui.state.rules.map((r) => (r.id === rule.id ? rule : r)) : [...ui.state.rules, rule];
   ui.ruleForm = null;
   saveRules(rules, f.id ? 'Rule saved.' : 'Rule added.');
-}
-
-function settingsBlock() {
-  const s = ui.state.settings;
-  const save = (patch, msg) => act(() => chrome.storage.local.set({ settings: { ...s, ...patch } }), msg);
-  const timeout = h('input', { type: 'number', min: '15', max: '600', step: '15', value: String(s.timeoutSec), style: 'width:90px',
-    onchange: (e) => {
-      const v = Math.min(600, Math.max(15, Number(e.target.value) || 120));
-      e.target.value = String(v);
-      save({ timeoutSec: v }, `Paused requests now release after ${v} seconds.`);
-    } });
-  return h('div', { class: 'settings' },
-    h('h3', { text: 'Settings' }),
-    h('label', { class: 'field' }, 'Release paused requests unchanged after (seconds)', timeout,
-      h('span', { class: 'help', text: 'Your app may have its own request timeout. Keep this shorter than it.' })),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.blockOutOfScopeRedirects, onchange: (e) => save({ blockOutOfScopeRedirects: e.target.checked }) }),
-      'Block redirects of edited requests that leave your API origins'),
-    h('div', { class: 'row' },
-      h('button', { class: 'btn tiny', type: 'button', text: 'Clear recent requests', onclick: () => act(() => call('clearHistory'), 'Recent requests cleared.') })),
-    h('p', { class: 'muted small', style: 'margin:0', text: 'Rules, settings and the API index stay in this browser profile. Request bodies are kept in memory only and never synced or sent anywhere.' }));
 }
 
 // ---------- API index ----------
@@ -740,13 +891,14 @@ function indexEntry(e) {
   const stats = e.tests
     ? `Tested ${e.tests} time${e.tests > 1 ? 's' : ''}${e.lastStatus ? `, last response ${e.lastStatus}` : ''}, ${ago(e.lastTested)}`
     : `Seen ${ago(e.lastSeen)}, not tested yet`;
+  const nf = Object.values(ui.state.findings || {}).filter((f) => f.endpointKey === e.key && !f.dismissed).length;
   const head = h('div', { class: 'ihead' },
     h('button', { class: 'star', type: 'button', 'aria-pressed': String(!!e.starred), 'aria-label': e.starred ? 'Unstar' : 'Star', text: e.starred ? '★' : '☆',
       onclick: () => call('indexUpdate', { key: e.key, patch: { starred: !e.starred } }) }),
     h('span', { class: 'method', text: e.method }),
     h('button', { class: 'iexpand', type: 'button', 'aria-expanded': String(open), onclick: () => { open ? ui.openIndex.delete(e.key) : ui.openIndex.add(e.key); renderIndexList(true); } },
       h('span', { class: 'ipath', text: e.pathTemplate, title: `${e.apiOrigin}${e.pathTemplate}` }),
-      h('span', { class: 'istats', text: e.intercept === false ? `Not pausing. ${stats}` : stats })),
+      h('span', { class: 'istats' }, e.intercept === false ? `Not pausing. ${stats}` : stats, nf ? h('span', { class: 'sev medium', text: `${nf} finding${nf > 1 ? 's' : ''}` }) : null)),
     h('button', { class: 'switch small', role: 'switch', type: 'button', 'aria-checked': String(e.intercept !== false), 'aria-label': `Pause ${e.method} ${e.pathTemplate}`,
       onclick: () => act(() => call('indexUpdate', { key: e.key, patch: { intercept: e.intercept === false } }), e.intercept === false ? 'This API will pause again.' : 'This API now passes through.') },
     h('span', { class: 'track', 'aria-hidden': 'true' }, h('span', { class: 'thumb' }))));
@@ -775,6 +927,67 @@ function indexEntry(e) {
   return wrap;
 }
 
+// ---------- Findings ----------
+const SEV_RANK = { high: 0, medium: 1, low: 2, info: 3 };
+let findingsShell = null;
+function filteredFindings() {
+  const q = ui.findingsQuery.trim().toLowerCase();
+  return Object.values(ui.state.findings || {})
+    .filter((f) => (ui.findingsFilter === 'dismissed' ? f.dismissed : !f.dismissed))
+    .filter((f) => ['open', 'dismissed'].includes(ui.findingsFilter) || f.severity === ui.findingsFilter)
+    .filter((f) => !q || `${f.title} ${f.method} ${f.pathTemplate} ${f.apiOrigin} ${f.detail}`.toLowerCase().includes(q))
+    .sort((a, b) => (SEV_RANK[a.severity] - SEV_RANK[b.severity]) || (b.lastSeen - a.lastSeen));
+}
+
+function renderFindings(force = false) {
+  if (!ui.state) return;
+  const view = $('view-findings');
+  if (!findingsShell) {
+    const search = h('input', { type: 'search', placeholder: 'Search findings', 'aria-label': 'Search findings', value: ui.findingsQuery,
+      oninput: (e) => { ui.findingsQuery = e.target.value; renderFindings(true); } });
+    const chips = h('div', { class: 'chips' });
+    const list = h('div', { class: 'cards' });
+    const off = h('div', { class: 'notice warn' });
+    const foot = h('div', { class: 'ifoot' },
+      h('button', { class: 'btn primary', type: 'button', text: 'Copy findings report', onclick: () => {
+        const fs = filteredFindings();
+        if (!fs.length) return toast('No findings to report with this filter.');
+        openExport({ kind: 'findings', findings: fs });
+      } }),
+      h('button', { class: 'btn ghost', type: 'button', text: 'Clear all', onclick: () => {
+        if (confirm('Clear every finding? They come back if the API still behaves the same way.')) act(() => call('findingsClear'), 'Findings cleared.');
+      } }));
+    findingsShell = { search, chips, list, off };
+    view.replaceChildren(
+      h('p', { class: 'lead', text: 'Pawse checks the responses your app already receives from your API origins: CORS, cookies, security headers, leaked card numbers, stack traces, and requests that still succeed after you remove credentials. It never sends requests of its own.' }),
+      off, h('div', { class: 'searchbar' }, search, chips), list, foot);
+  }
+  const { search, chips, list, off } = findingsShell;
+  off.hidden = ui.state.settings?.passiveChecks !== false;
+  off.replaceChildren(h('p', { text: 'Passive checks are off in Settings, so no new findings are recorded.' }));
+  if (search.value !== ui.findingsQuery && document.activeElement !== search) search.value = ui.findingsQuery;
+  const all = Object.values(ui.state.findings || {});
+  const open = all.filter((f) => !f.dismissed);
+  chips.replaceChildren(...[['open', 'Open', open.length], ['high', 'High', open.filter((f) => f.severity === 'high').length], ['medium', 'Medium', open.filter((f) => f.severity === 'medium').length],
+    ['low', 'Low', open.filter((f) => f.severity === 'low').length], ['info', 'Info', open.filter((f) => f.severity === 'info').length], ['dismissed', 'Dismissed', all.length - open.length]]
+    .map(([id, label, n]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(ui.findingsFilter === id), text: `${label} ${n}`, onclick: () => { ui.findingsFilter = id; renderFindings(true); } })));
+  const fs = filteredFindings();
+  list.replaceChildren();
+  if (!fs.length) {
+    list.append(h('div', { class: 'empty' }, h('strong', { text: all.length ? 'No findings match' : 'No findings yet' }),
+      all.length ? 'Try another filter.' : 'Arm a tab and use your app. Responses from your rules’ API origins are checked as they arrive.'));
+    return;
+  }
+  for (const f of fs) {
+    list.append(h('div', { class: `finding ${f.severity}` },
+      h('div', { class: 'card-top' }, h('span', { class: `sev ${f.severity}`, text: f.severity }), h('span', { class: 'card-name', text: f.title }),
+        h('button', { class: 'btn tiny ghost', type: 'button', text: f.dismissed ? 'Restore' : 'Dismiss', onclick: () => call('findingUpdate', { id: f.id, patch: { dismissed: !f.dismissed } }) })),
+      h('div', { class: 'card-line', text: `${f.method} ${f.pathTemplate}`, title: `${f.apiOrigin}${f.samplePath}` }),
+      h('p', { class: 'fdetail', text: f.detail }),
+      h('div', { class: 'istats', text: `${f.apiOrigin} · seen ${f.count} time${f.count > 1 ? 's' : ''}, last ${ago(f.lastSeen)}` })));
+  }
+}
+
 // ---------- Export dialog ----------
 const seg = $('formatSeg');
 for (const f of FORMATS) {
@@ -786,7 +999,9 @@ $('exBody').addEventListener('change', updatePreview);
 function openExport(ctx) {
   ui.exportCtx = ctx;
   const isReq = ctx.kind === 'request';
-  $('exportTitle').textContent = isReq ? 'Copy report for this request' : `Copy summary of ${ctx.entries.length} API${ctx.entries.length > 1 ? 's' : ''}`;
+  $('exportTitle').textContent = isReq ? 'Copy report for this request'
+    : ctx.kind === 'findings' ? `Copy ${ctx.findings.length} finding${ctx.findings.length > 1 ? 's' : ''}`
+      : `Copy summary of ${ctx.entries.length} API${ctx.entries.length > 1 ? 's' : ''}`;
   $('exRequestFields').hidden = !isReq;
   $('exTitle').value = isReq ? defaultTitle(ctx.snap) : '';
   $('exExpected').value = '';
@@ -807,6 +1022,7 @@ function currentReport() {
       notes: $('exNotes').value, includeBody: $('exBody').checked, browser: browserLabel(),
     }, ui.format);
   }
+  if (ctx.kind === 'findings') return buildFindingsReport(ctx.findings, { title: $('exTitle').value.trim(), notes: $('exNotes').value }, ui.format);
   return buildIndexSummary(ctx.entries, { title: $('exTitle').value.trim(), notes: $('exNotes').value }, ui.format);
 }
 

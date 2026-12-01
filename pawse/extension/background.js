@@ -31,6 +31,7 @@ const S = {
   catchNext: new Set(), // networkIds whose response the tester asked to pause ("Forward + catch response")
   netReq: new Map(), // networkId -> { url, method, hasAuth, endpointKey } for in-scope API calls, for passive checks
   fulfilled: new Set(), // networkIds Pawse answered or rewrote; passive checks skip them
+  originProbe: new Map(), // networkId -> snapshot, for requests sent with an edited Origin
   findings: {}, // passive security findings, metadata only
   history: [], // opt-in saved history (Settings > Save request history), redacted snapshots
   historyRev: 0,
@@ -349,6 +350,7 @@ function clearSession() {
   S.catchNext.clear();
   S.netReq.clear();
   S.fulfilled.clear();
+  S.originProbe.clear();
   S.misses = [];
   S.armed = null;
   chrome.storage.session.remove('armedTabId');
@@ -365,7 +367,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     case 'Fetch.requestPaused': onPaused(params).catch((e) => console.warn('Pawse paused handler', e)); break;
     case 'Network.responseReceived': onResponse(params); break;
     case 'Network.responseReceivedExtraInfo': onResponseExtra(params); break;
-    case 'Network.loadingFinished': S.netReq.delete(params.requestId); S.fulfilled.delete(params.requestId); break;
+    case 'Network.loadingFinished': S.netReq.delete(params.requestId); S.fulfilled.delete(params.requestId); S.originProbe.delete(params.requestId); break;
     case 'Network.loadingFailed': onFailed(params); break;
     case 'Network.requestWillBeSent': if (params.redirectResponse) onRedirect(params); else onSent(params); break;
     case 'Page.frameNavigated': if (!params.frame.parentId) disarm('navigation'); break;
@@ -378,15 +380,7 @@ function onResponse(p) {
   const snap = S.byNetwork.get(p.requestId);
   if (!snap) return;
   snap.status = p.response.status;
-  if (S.settings.passiveChecks) {
-    addFindings(editFindings(snap), snap);
-    // The tester changed Origin; did the API trust it?
-    const sentOrigin = getHeader(snap.sentHeaders || [], 'origin');
-    if (sentOrigin && sentOrigin !== snap.appOrigin) {
-      const f = headerFindings({ url: snap.url, status: snap.status, headers: p.response.headers, sentOrigin, appOrigin: snap.appOrigin }).filter((x) => x.check === 'cors-reflected-origin');
-      addFindings(f, snap);
-    }
-  }
+  if (S.settings.passiveChecks) addFindings(editFindings(snap), snap);
   snap.statusText = p.response.statusText || '';
   const e = S.index[snap.endpointKey];
   if (e) e.lastStatus = snap.status;
@@ -397,21 +391,39 @@ function onResponse(p) {
   broadcast();
 }
 
+// The tester changed Origin; did the API trust it? Raw headers arrive even when CORS then blocks the
+// response, so this runs on whichever response event comes first.
+function originProbe(requestId, status, headers) {
+  const snap = S.originProbe.get(requestId);
+  if (!snap) return;
+  S.originProbe.delete(requestId);
+  if (!S.settings.passiveChecks) return;
+  const sentOrigin = getHeader(snap.sentHeaders || [], 'origin');
+  const f = headerFindings({ url: snap.url, status, headers, sentOrigin, appOrigin: snap.appOrigin }).filter((x) => x.check === 'cors-reflected-origin');
+  addFindings(f, snap);
+}
+
 function passiveHeaderChecks(p) {
+  originProbe(p.requestId, p.response.status, p.response.headers);
   const req = S.netReq.get(p.requestId);
   if (!req || !S.settings.passiveChecks || S.fulfilled.has(p.requestId)) return;
+  // After a redirect the response can come from another origin under the same request ID.
+  if (safeOrigin(p.response.url) !== req.apiOrigin) return;
   const f = headerFindings({ url: req.url, status: p.response.status, headers: p.response.headers, requestHadAuth: req.hasAuth })
     .filter((x) => x.check !== 'cors-reflected-origin');
   addFindings(f, req);
 }
 
 function onResponseExtra(p) {
+  originProbe(p.requestId, p.statusCode, p.headers);
   const req = S.netReq.get(p.requestId);
   if (!req || !S.settings.passiveChecks || S.fulfilled.has(p.requestId)) return;
   addFindings(cookieFindings({ url: req.url, setCookies: splitSetCookie(p.headers) }), req);
 }
 
 function onFailed(p) {
+  // A CORS failure can be reported before the raw headers; give them a moment to arrive.
+  if (S.originProbe.has(p.requestId)) setTimeout(() => S.originProbe.delete(p.requestId), 2000);
   S.netReq.delete(p.requestId);
   S.fulfilled.delete(p.requestId);
   const snap = S.byNetwork.get(p.requestId);
@@ -463,6 +475,13 @@ function onSent(p) {
 function onRedirect(p) {
   const snap = S.byNetwork.get(p.requestId);
   if (snap) snap.redirectedTo = p.request.url;
+  // Passive checks follow the hop only while it stays on an API origin.
+  const req = S.netReq.get(p.requestId);
+  if (req) {
+    const origin = safeOrigin(p.request.url);
+    if (origin && activeApiOrigins().includes(origin)) S.netReq.set(p.requestId, { ...req, url: p.request.url, ...endpointOf(p.request.method, p.request.url) });
+    else S.netReq.delete(p.requestId);
+  }
 }
 
 function unwatch(networkId) {
@@ -681,6 +700,8 @@ async function decide(id, action, edits = {}) {
       if (edited && rec.networkId) S.hopEdits.set(rec.networkId, { headerChanges: headerChanges(rec.headers, headers), body: bodyChanged ? body : null });
       snap = snapshotOf(rec, edited ? 'forwarded-edited' : 'forwarded-original', headers, body, query);
       if (rec.networkId) S.byNetwork.set(rec.networkId, snap);
+      const sentOrigin = getHeader(headers, 'origin');
+      if (rec.networkId && sentOrigin && sentOrigin !== rec.appOrigin) S.originProbe.set(rec.networkId, snap);
       if (edited && S.settings.blockOutOfScopeRedirects && rec.networkId) {
         S.watch.set(rec.networkId, snap.id);
         await applyPatterns();

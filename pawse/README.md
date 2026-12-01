@@ -1,6 +1,6 @@
 # Pawse Interceptor
 
-Pause a browser request before it reaches your dev or staging API, edit its body and headers, then Forward, Forward original, or Drop it. Manifest V3, Chrome 118+, local only.
+Pause a browser request before it reaches your dev or staging API, or its response before it reaches your app. Edit the body, query, headers or status, mock it, or drop it, and let Pawse flag security problems in the responses it sees. Manifest V3, Chrome 118+, local only, collects nothing.
 
 ```
 extension/      The extension (load this folder, or zip it for the Web Store)
@@ -56,10 +56,51 @@ The index holds metadata only. Bodies and credentials are never written to stora
 
 Each report has a title, environment, steps to reproduce, a table of changes, the body sent (optional), expected and actual results, and Pawse’s outcome. Authorization-style headers and secret body fields (`password`, `token`, `apiKey`, `cardNumber` and similar) are redacted before a report is built. **Download** saves the same text as `.md` or `.txt`.
 
-### Settings
+### Query, formatting and headers
 
-- **Release after** (default 120 seconds): a paused request that gets no decision is released unchanged. Keep this shorter than your app’s own request timeout.
-- **Block redirects of edited requests that leave your API origins** (default on).
+- **Query** tab: every query parameter as an editable table, decoded. Edits go out through Chrome's URL override; the path and origin stay fixed.
+- JSON bodies open **formatted** (Settings, on by default). Formatting is token-based, so long IDs and amounts keep their exact digits. If you only change whitespace, Pawse sends the **original bytes**, which keeps signed (HMAC) payloads valid. A real edit to a compact body goes out compact.
+- **Advanced header editing** (Settings, off by default) unlocks Cookie, Origin, Referer, User-Agent and Sec-* on requests, and Set-Cookie on responses. Content-Length, Host and connection headers always stay with Chrome. The worker enforces the lock, not just the UI.
+
+### Responses and mocks
+
+| Want to… | Do this |
+| --- | --- |
+| Edit every response of an API | Rule **Action: Pause**, **Pause: Responses** (or Requests and responses). The response pauses after the API answers; edit status, headers or body, then **Send edited response**, **Pass original**, or **Drop**. |
+| Edit the response of one request | On a paused request, tick **Also pause the response when it comes back**, then forward it. |
+| Answer without the API | Rule **Action: Mock** with status, content type, body and an optional delay. Pawse answers the request and its CORS preflight itself, so the API never sees it. Or use the **Mock** tab on one paused request. |
+
+Streamed (`text/event-stream`), binary and responses over 2 MB pass through unchanged with a notice. Redirect responses (3xx) are never paused.
+
+### Findings (passive security checks)
+
+Pawse checks the responses your app already receives from your rules' API origins. It never sends requests of its own.
+
+| Severity | Check |
+| --- | --- |
+| High | A request still got a 2xx after you removed Authorization or Cookie · CORS allowed an Origin you edited in · a Luhn-valid card number in a paused response body |
+| Medium | CORS `*` with credentials, or `null` origin · session-like cookie without HttpOnly · cookie without Secure on HTTPS · SameSite=None without Secure · stack traces or database errors in a paused response body |
+| Low | Missing nosniff · missing HSTS on HTTPS · authenticated response without `Cache-Control: no-store/private` · cookie without SameSite |
+| Info | Server version in `Server`/`X-Powered-By` · JWT in a response body |
+
+Findings hold the endpoint, the check and a header or cookie **name**, never values. Card numbers are shown as BIN and last four only. Dismiss, filter by severity, and copy a findings report in any format.
+
+### Settings page
+
+Open it from the gear in the side panel (or `chrome://extensions` > Pawse > Extension options):
+
+- **Privacy and data:** what Pawse stores and where, the opt-in **Save request history** switch, **Delete saved history**, **Delete all Pawse data**.
+- **Interception:** release timeout (default 120 seconds; keep it shorter than your app's own timeout), blocking out-of-scope redirects of edited requests, auto-format, passive checks.
+- **Header editing:** the advanced switch above.
+- **Rules:** switch or delete rules, **Export rules** to a `.json` file, **Import rules** (validated, previewed, add or replace).
+- **Backup and restore:** export or import settings and rules in one file, optionally with the API index and notes.
+- **Workspace:** opens the Workspace.
+
+Rule and settings files are versioned (`"pawse": 1`). Imports check every origin, method and path, give rules new IDs, and skip anything invalid with a reason.
+
+### Workspace
+
+A full-tab page (the window icon in the side panel, or Settings > Open Workspace) built on the same data as the side panel: a sortable API index with inline notes, stars and pause switches, all findings, and request history with a report preview for each request. Copy or download summaries, findings and evidence in Jira, Markdown, Slack or plain text, or download the index as CSV. It reads this profile's storage only; nothing is uploaded.
 
 ## What to know while testing
 
@@ -84,13 +125,15 @@ Check these in order:
 
 ## Data handling
 
+**Pawse collects nothing.** No backend, telemetry, account, remote code or synced storage. Pawse makes no network requests of its own; the e2e suite checks this.
+
 | Data | Where | Lifetime |
 | --- | --- | --- |
 | Rules, settings, API index, notes | `chrome.storage.local` | Until you delete them or uninstall |
-| Paused request headers, body, drafts | Service worker memory | Until a decision, timeout or disarm |
+| Findings (endpoint, check, header or cookie name; no values) | `chrome.storage.local` | Until you clear them |
+| Paused request and response headers, bodies, drafts | Service worker memory | Until a decision, timeout or disarm |
 | Up to 25 recent snapshots (redacted) | `chrome.storage.session`, memory only | Until Chrome restarts or you select Clear |
-
-No backend, telemetry, remote code or synced storage. Pawse makes no network requests of its own; the e2e suite checks this.
+| **Saved history, opt-in, off by default:** up to 500 snapshots with headers, request and response bodies, credentials and secret fields redacted; other body values kept as they were | `chrome.storage.local` | Until you turn it off (which deletes it), delete it, or uninstall |
 
 ## Test it
 

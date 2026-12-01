@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pawse Workspace</title>
+  <link rel="stylesheet" href="sidepanel.css">
+  <link rel="stylesheet" href="page.css">
+</head>
+<body class="page">
+  <header class="page-top">
+    <div class="brand">
+      <svg class="paw" viewBox="0 0 64 64" aria-hidden="true">
+        <ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/>
+        <ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/>
+      </svg>
+      <span class="wordmark">Pawse Workspace</span>
+      <span class="armed-dot" id="armed"></span>
+    </div>
+    <div class="row">
+      <label class="field inline">Report format <select id="format"></select></label>
+      <button class="btn" id="openSettings" type="button">Settings</button>
+    </div>
+  </header>
+  <div class="ws">
+    <div class="stats" id="stats"></div>
+    <nav class="ws-tabs" role="tablist" aria-label="Workspace views">
+      <button role="tab" id="wt-apis" aria-selected="true" type="button">API index</button>
+      <button role="tab" id="wt-findings" aria-selected="false" type="button">Findings</button>
+      <button role="tab" id="wt-history" aria-selected="false" type="button">History</button>
+    </nav>
+    <section id="view" role="tabpanel"></section>
+  </div>
+  <script type="module" src="workspace.js"></script>
+</body>
+</html>

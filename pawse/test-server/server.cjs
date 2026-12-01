@@ -69,6 +69,17 @@ http.createServer(async (req, res) => {
   if (p === '/api/upload' && req.method === 'POST') return json(res, 200, { uploaded: true });
   if (p === '/api/redirect-out') { res.writeHead(307, { Location: `http://${HOST}:${OUT}/landing` }); return res.end(); }
   if (p === '/api/redirect-in') { res.writeHead(307, { Location: `http://${HOST}:${API}/api/orders` }); return res.end(); }
+  if (p === '/api/search') return json(res, 200, { query: Object.fromEntries(url.searchParams) });
+  if (p === '/api/leaky') {
+    // Deliberately insecure, for the passive checks.
+    res.setHeader('Server', 'nginx/1.18.0');
+    res.setHeader('Set-Cookie', 'session_token=leak123; Path=/');
+    return json(res, 500, { error: 'Unhandled', card: '4111 1111 1111 1111', stack: 'TypeError: x is undefined\n    at handler (/srv/app/index.js:12:5)' });
+  }
+  if (p === '/api/cors-reflect') {
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+    return json(res, 200, { ok: true, origin: req.headers.origin || null, ua: req.headers['user-agent'] || null });
+  }
   if (p === '/other') return json(res, 200, { ok: true, note: 'unmatched route' });
   return json(res, 404, { error: 'Not found' });
 }).listen(API, HOST, () => console.log(`API  http://${HOST}:${API}  (log: /__log)`));

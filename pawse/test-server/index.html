@@ -21,6 +21,10 @@
   <button data-run="upload">POST /api/upload (multipart)</button>
   <button data-run="redirectOut">POST /api/redirect-out</button>
   <button data-run="redirectIn">POST /api/redirect-in</button>
+  <button data-run="search">GET /api/search?q=…</button>
+  <button data-run="leaky">GET /api/leaky (insecure)</button>
+  <button data-run="corsReflect">GET /api/cors-reflect</button>
+  <button data-run="mocked">GET /api/mocked/1 (mock rule)</button>
   <button data-run="other">GET /other (unmatched)</button>
 </div>
 <pre id="out">Results appear here.</pre>
@@ -36,6 +40,10 @@ const calls = {
   upload: () => { const f = new FormData(); f.append('file', new Blob(['abc'], { type: 'text/plain' }), 'a.txt'); return fetch(API + '/api/upload', opts('POST', f)); },
   redirectOut: () => fetch(API + '/api/redirect-out', opts('POST', JSON.stringify({ a: 1 }), { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' })),
   redirectIn: () => fetch(API + '/api/redirect-in', opts('POST', JSON.stringify({ sku: 'ORIG', qty: 1 }), { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' })),
+  search: () => fetch(API + '/api/search?q=hello%20world&page=1', opts('GET')),
+  leaky: () => fetch(API + '/api/leaky', opts('GET')),
+  corsReflect: () => fetch(API + '/api/cors-reflect', opts('GET')),
+  mocked: () => fetch(API + '/api/mocked/1', opts('GET', undefined, { Authorization: 'Bearer admin-token' })),
   other: () => fetch(API + '/other', opts('GET')),
 };
 window.run = async (name) => {

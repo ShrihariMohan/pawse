@@ -2,16 +2,41 @@
   "manifest_version": 3,
   "name": "Pawse Interceptor",
   "short_name": "Pawse",
-  "version": "1.0.1",
-  "description": "Pause API requests from a dev or staging app, edit the body and headers, then forward or drop them. Local only.",
+  "version": "1.1.0",
+  "description": "Pause API requests and responses from a dev or staging app, edit or mock them, and spot security issues. Local only, collects nothing.",
   "minimum_chrome_version": "118",
-  "permissions": ["debugger", "sidePanel", "storage", "clipboardWrite"],
-  "background": { "service_worker": "background.js", "type": "module" },
-  "side_panel": { "default_path": "sidepanel.html" },
+  "permissions": [
+    "debugger",
+    "sidePanel",
+    "storage",
+    "clipboardWrite"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "options_ui": {
+    "page": "settings.html",
+    "open_in_tab": true
+  },
   "action": {
     "default_title": "Open Pawse",
-    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" }
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
   },
-  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
-  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'" }
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
+  }
 }

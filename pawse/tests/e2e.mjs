@@ -295,6 +295,249 @@ await check('"Intercept again" from the index creates an exact rule', async () =
   return r.rule.name;
 });
 
+
+// ---------- 1.1: query edits, formatting, advanced headers, responses, mocks, findings, history ----------
+const setSettings = async (patch) => { await sw.evaluate((p) => chrome.storage.local.get('settings').then(({ settings }) => chrome.storage.local.set({ settings: { ...(settings || {}), ...p } })), patch); await sleep(150); };
+const setRules = async (rules) => { await sw.evaluate((r) => chrome.storage.local.set({ rules: r }), rules); await sleep(200); };
+const baseRules = async () => (await state()).rules;
+let savedRules;
+const pretty = (t) => JSON.stringify(JSON.parse(t), null, 2);
+
+await check('Query parameters are editable and sent through the URL override', async () => {
+  await resetLog();
+  const p = run('search');
+  const [r] = await waitPaused('/api/search');
+  assert(r.query.length === 2 && r.query[0].value === 'hello world', JSON.stringify(r.query));
+  const query = [{ name: 'q', value: 'paws & claws' }, { name: 'page', value: '9' }, { name: 'limit', value: '5' }];
+  const snap = await H('decide', { id: r.id, action: 'forward', edits: { query } });
+  const res = await p;
+  const got = await arrivals();
+  assert(got.length === 1 && got[0].path === '/api/search?q=paws+%26+claws&page=9&limit=5', got[0]?.path);
+  assert(JSON.parse(res.body).query.limit === '5', res.body);
+  assert(snap.outcome === 'forwarded-edited' && snap.queryChanges.length === 3, JSON.stringify(snap.queryChanges));
+  return got[0].path;
+});
+
+await check('Auto-formatted JSON that only changed whitespace is sent as the original bytes', async () => {
+  await resetLog();
+  const p = run('createOrder');
+  const [r] = await waitPaused('/api/orders');
+  const snap = await H('decide', { id: r.id, action: 'forward', edits: { body: pretty(r.body), headers: r.headers } });
+  await p;
+  const got = await arrivals('/api/orders');
+  assert(got[0].body === r.body, `bytes changed: ${got[0].body}`);
+  assert(snap.outcome === 'forwarded-original', snap.outcome);
+  await resetLog();
+  const p2 = run('createOrder');
+  const [r2] = await waitPaused('/api/orders');
+  await H('decide', { id: r2.id, action: 'forward', edits: { body: pretty(r2.body).replace('"qty": 2', '"qty": 3'), headers: r2.headers } });
+  await p2;
+  const g2 = await arrivals('/api/orders');
+  assert(g2[0].body === '{"sku":"PAW-1","qty":3,"note":"hello"}', `edit should go out compact: ${g2[0].body}`);
+});
+
+await check('Cookie and Origin stay locked unless Advanced header editing is on', async () => {
+  await resetLog();
+  const edit = (hs) => hs.map((x) => (/^cookie$/i.test(x.name) ? { ...x, value: 'pawse_session=OTHER-USER' } : x)).concat([{ name: 'Origin', value: 'http://evil.test' }]);
+  let p = run('createOrder');
+  let [r] = await waitPaused('/api/orders');
+  assert(r.headers.some((x) => /^cookie$/i.test(x.name)), 'the paused request lists its Cookie header');
+  await H('decide', { id: r.id, action: 'forward', edits: { headers: edit(r.headers) } });
+  await p;
+  let g = (await arrivals('/api/orders'))[0];
+  assert(g.headers.cookie.includes('cookie-abc123') && g.headers.origin === APP, `locked headers changed: ${g.headers.cookie} ${g.headers.origin}`);
+  await setSettings({ advancedHeaders: true });
+  await resetLog();
+  p = run('createOrder');
+  [r] = await waitPaused('/api/orders');
+  await H('decide', { id: r.id, action: 'forward', edits: { headers: edit(r.headers).map((x) => (/^user-agent$/i.test(x.name) ? { ...x, value: 'PawseUA/1.0' } : x)) } });
+  await p;
+  g = (await arrivals('/api/orders'))[0];
+  assert(g.headers.cookie === 'pawse_session=OTHER-USER', `cookie ${g.headers.cookie}`);
+  assert(g.headers.origin === 'http://evil.test', `origin ${g.headers.origin}`);
+  assert(g.headers['user-agent'] === 'PawseUA/1.0', `ua ${g.headers['user-agent']}`);
+  return 'Cookie, Origin and User-Agent overridden with advanced editing on';
+});
+
+await check('Edited Origin reflected by the API is flagged as a CORS finding', async () => {
+  const p = run('corsReflect');
+  const [r] = await waitPaused('/api/cors-reflect');
+  const headers = r.headers.filter((x) => !/^origin$/i.test(x.name)).concat([{ name: 'Origin', value: 'http://evil.test' }]);
+  await H('decide', { id: r.id, action: 'forward', edits: { headers } });
+  await p;
+  await sleep(300);
+  await setSettings({ advancedHeaders: false });
+  const f = Object.values((await state()).findings).find((x) => x.check === 'cors-reflected-origin');
+  assert(f && f.severity === 'high' && f.pathTemplate === '/api/cors-reflect', JSON.stringify(Object.values((await state()).findings).map((x) => x.check)));
+});
+
+await check('Response rule: the response pauses, is edited, and the app receives the edit', async () => {
+  savedRules = await baseRules();
+  await setRules([{ id: 'resp', name: 'Order responses', enabled: true, appOrigin: APP, apiOrigin: API, method: 'GET', path: '/api/orders/:id', stage: 'response', mode: 'pause' }, ...savedRules]);
+  await resetLog();
+  const p = run('getOrder');
+  const [req] = await waitPaused('/api/orders/42');
+  assert(req.stage === 'request', 'the /api/** rule still pauses the request first');
+  await H('decide', { id: req.id, action: 'original' });
+  const [r] = await waitPaused('/api/orders/42');
+  assert(r.stage === 'response' && r.status === 200 && r.respBody.includes('"open"'), JSON.stringify({ stage: r.stage, status: r.status }));
+  assert((await arrivals('/api/orders/42')).length === 1, 'the API answered before the response paused');
+  const snap = await H('decide', { id: r.id, action: 'forward', edits: { status: 418, body: '{"id":42,"status":"closed"}', headers: r.respHeaders.concat([{ name: 'X-Pawse', value: '1' }]) } });
+  const res = await p;
+  assert(res.status === 418 && res.body === '{"id":42,"status":"closed"}', JSON.stringify(res));
+  assert(snap.outcome === 'response-edited' && snap.originalStatus === 200 && snap.status === 418, JSON.stringify(snap));
+  assert(snap.responseChanges.headerChanges.some((x) => x.name === 'X-Pawse'), 'header change recorded');
+  return `app saw ${res.status}`;
+});
+
+await check('Passing a paused response unchanged gives the app the original', async () => {
+  const p = run('getOrder');
+  const [req] = await waitPaused('/api/orders/42');
+  await H('decide', { id: req.id, action: 'original' });
+  const [r] = await waitPaused('/api/orders/42');
+  const snap = await H('decide', { id: r.id, action: 'forward', edits: { status: 200, body: pretty(r.respBody), headers: r.respHeaders } });
+  const res = await p;
+  assert(res.status === 200 && res.body === '{"id":42,"status":"open"}', JSON.stringify(res));
+  assert(snap.outcome === 'response-original', snap.outcome);
+  await setRules(savedRules);
+});
+
+await check('Catch response: one request’s response pauses without a response rule', async () => {
+  const p = run('leaky');
+  const [req] = await waitPaused('/api/leaky');
+  await H('decide', { id: req.id, action: 'original', edits: { catchResponse: true } });
+  const [r] = await waitPaused('/api/leaky');
+  assert(r.stage === 'response' && r.status === 500, `${r.stage} ${r.status}`);
+  await H('decide', { id: r.id, action: 'original' });
+  const res = await p;
+  assert(res.status === 500, JSON.stringify(res));
+});
+
+await check('Passive checks flag the insecure endpoint, without storing secret values', async () => {
+  await sleep(500);
+  const fs1 = Object.values((await state()).findings).filter((x) => x.pathTemplate === '/api/leaky');
+  const checks = fs1.map((x) => x.check).sort();
+  for (const c of ['card-number', 'cookie-no-httponly', 'cookie-no-samesite', 'stack-trace', 'version-disclosure']) assert(checks.includes(c), `missing ${c}: ${checks}`);
+  const stored = await sw.evaluate(async () => new Promise((r) => setTimeout(async () => r((await chrome.storage.local.get('findings')).findings), 400)));
+  const txt = JSON.stringify(stored);
+  assert(!txt.includes('leak123') && !txt.includes('4111111111111111') && !txt.includes('4111 1111 1111 1111'), 'secret values must not be stored');
+  return checks.join(', ');
+});
+
+await check('Removing Authorization and still getting 200 is flagged high', async () => {
+  const p = run('getOrder');
+  const [r] = await waitPaused('/api/orders/42');
+  await H('decide', { id: r.id, action: 'forward', edits: { headers: r.headers.filter((x) => !/^authorization$/i.test(x.name)) } });
+  await p;
+  await sleep(300);
+  const f = Object.values((await state()).findings).find((x) => x.check === 'auth-removed-accepted');
+  assert(f && f.severity === 'high' && f.pathTemplate === '/api/orders/{id}', 'no auth finding');
+});
+
+await check('Mock rule answers the request and its preflight; the API is never contacted', async () => {
+  savedRules = await baseRules();
+  await setRules([{ id: 'mock', name: 'Mocked', enabled: true, appOrigin: APP, apiOrigin: API, method: 'GET', path: '/api/mocked/**', mode: 'mock', stage: 'request', mock: { status: 503, contentType: 'application/json', body: '{"down":true}', delayMs: 300 } }, ...savedRules]);
+  await resetLog();
+  const t0 = Date.now();
+  const res = await run('mocked');
+  const took = Date.now() - t0;
+  assert(res.status === 503 && res.body === '{"down":true}', JSON.stringify(res));
+  assert(took >= 280, `delay not applied: ${took} ms`);
+  assert((await serverLog()).length === 0, 'server was contacted');
+  const s = await state();
+  assert(s.completed[0].outcome === 'mocked' && s.completed[0].status === 503, s.completed[0].outcome);
+  await setRules(savedRules);
+  return `${took} ms`;
+});
+
+await check('Mock one paused request from the editor', async () => {
+  await resetLog();
+  const p = run('getOrder');
+  const [r] = await waitPaused('/api/orders/42');
+  await H('decide', { id: r.id, action: 'mock', edits: { mock: { status: 500, headers: [{ name: 'Content-Type', value: 'application/json' }], body: '{"error":"mocked"}' } } });
+  const res = await p;
+  assert(res.status === 500 && res.body === '{"error":"mocked"}', JSON.stringify(res));
+  assert((await arrivals('/api/orders/42')).length === 0, 'server contacted');
+});
+
+await check('Saved history is opt-in, redacted, and deleted when turned off', async () => {
+  let stored = await sw.evaluate(() => chrome.storage.local.get('history'));
+  assert(!stored.history, 'nothing saved while off');
+  await setSettings({ keepHistory: true });
+  const p = run('updateUser');
+  const [r] = await waitPaused('/api/users/7');
+  await H('decide', { id: r.id, action: 'original' });
+  await p;
+  await sleep(500);
+  stored = await sw.evaluate(() => chrome.storage.local.get('history'));
+  assert(stored.history?.length === 1, `saved ${stored.history?.length}`);
+  const txt = JSON.stringify(stored.history);
+  assert(!txt.includes('hunter2') && !txt.includes('admin-token'), 'history must be redacted');
+  assert((await H('getHistory')).length === 1, 'workspace reads it');
+  await setSettings({ keepHistory: false });
+  await sleep(300);
+  stored = await sw.evaluate(() => chrome.storage.local.get('history'));
+  assert(!stored.history, 'history should be deleted when turned off');
+});
+
+await check('Settings page: privacy statement, advanced headers switch, rules export and workspace shortcut', async () => {
+  const sp = await ctx.newPage();
+  await sp.setViewportSize({ width: 1200, height: 900 });
+  await sp.goto(`chrome-extension://${extId}/settings.html`);
+  await sp.waitForSelector('#privacy .promise');
+  const text = await sp.textContent('#privacy');
+  assert(/collects nothing/i.test(text) && /no network requests of its own/i.test(text), 'privacy statement');
+  const was = !!(await state()).settings.advancedHeaders;
+  await sp.click('button[aria-label="Advanced header editing"]');
+  await sleep(200);
+  assert((await state()).settings.advancedHeaders === !was, 'switch saved');
+  assert(!Object.values((await state()).findings).some((x) => x.check === 'cors-null-origin'), 'redirect hops to other origins must not be credited to the API');
+  await sp.click('button[aria-label="Advanced header editing"]');
+  const [dl] = await Promise.all([sp.waitForEvent('download'), sp.click('text=Export rules')]);
+  const file = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+  assert(file.pawse === 1 && file.kind === 'rules' && file.rules.length >= 1 && !('id' in file.rules[0]), JSON.stringify(file).slice(0, 200));
+  if (SHOTS) await sp.screenshot({ path: `${SHOTS}/12-settings.png`, fullPage: true });
+  const [ws] = await Promise.all([ctx.waitForEvent('page'), sp.click('#openWorkspace')]);
+  await ws.waitForLoadState();
+  assert(ws.url().endsWith('/workspace.html'), ws.url());
+  await ws.setViewportSize({ width: 1300, height: 860 });
+  await ws.waitForSelector('.ptable');
+  if (SHOTS) {
+    await ws.screenshot({ path: `${SHOTS}/13-workspace-apis.png` });
+    await ws.click('#wt-findings');
+    await ws.screenshot({ path: `${SHOTS}/14-workspace-findings.png` });
+    await ws.click('#wt-history');
+    await sleep(200);
+    await ws.screenshot({ path: `${SHOTS}/15-workspace-history.png` });
+  }
+  await ws.close();
+  await sp.close();
+  return `${file.rules.length} rules exported`;
+});
+
+await check('Rules import from a file through the settings page', async () => {
+  const before = (await state()).rules.length;
+  const sp = await ctx.newPage();
+  await sp.goto(`chrome-extension://${extId}/settings.html#rules`);
+  await sp.waitForSelector('#rules');
+  const tmp = path.join(os.tmpdir(), 'pawse-import.json');
+  fs.writeFileSync(tmp, JSON.stringify({ pawse: 1, kind: 'rules', rules: [
+    { name: 'Imported', appOrigin: APP, apiOrigin: 'http://127.0.0.1:4999', method: 'GET', path: '/v2/**' },
+    { name: 'Broken', appOrigin: 'javascript:alert(1)', apiOrigin: API, method: 'GET', path: '/' },
+  ] }));
+  const [chooser] = await Promise.all([sp.waitForEvent('filechooser'), sp.click('text=Import rules…')]);
+  await chooser.setFiles(tmp);
+  await sp.waitForSelector('#importDialog[open]');
+  const dialogText = await sp.textContent('#importDialog');
+  assert(/1 valid rule/.test(dialogText) && /1 item skipped/.test(dialogText), dialogText);
+  if (SHOTS) await sp.screenshot({ path: `${SHOTS}/16-import.png` });
+  await sp.click('#importDialog button:text-is("Import")');
+  await sleep(300);
+  const rules = (await state()).rules;
+  assert(rules.length === before + 1 && rules.some((r) => r.name === 'Imported' && r.apiOrigin === 'http://127.0.0.1:4999'), JSON.stringify(rules.map((r) => r.name)));
+  await sp.close();
+});
+
 // ---------- UI screenshots of the real side panel ----------
 if (SHOTS) {
   const p = run('createOrder');
@@ -340,11 +583,13 @@ await check('Top-level navigation disarms the tab', async () => {
 });
 
 await check('Extension code makes no network calls of its own', async () => {
-  const files = ['background.js', 'sidepanel.js', ...fs.readdirSync(path.join(EXT, 'lib')).map((f) => `lib/${f}`)];
+  const files = ['background.js', 'sidepanel.js', 'settings.js', 'workspace.js', ...fs.readdirSync(path.join(EXT, 'lib')).map((f) => `lib/${f}`)];
   const offenders = files.filter((f) => /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource/.test(fs.readFileSync(path.join(EXT, f), 'utf8')));
   assert(!offenders.length, offenders.join(', '));
-  const html = fs.readFileSync(path.join(EXT, 'sidepanel.html'), 'utf8');
-  assert(!/https?:\/\//.test(html), 'remote URL in panel HTML');
+  for (const f of ['sidepanel.html', 'settings.html', 'workspace.html']) {
+    const html = fs.readFileSync(path.join(EXT, f), 'utf8');
+    assert(!/https?:\/\//.test(html), `remote URL in ${f}`);
+  }
 });
 
 await ctx.close();

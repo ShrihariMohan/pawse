@@ -7,7 +7,7 @@ Copy these into the Developer Dashboard. Edit the contact details before you sub
 **Name:** Pawse Interceptor
 
 **Summary (132 characters max):**
-Pause API requests from your dev or staging app, edit the body and headers, then forward or drop them. Local only.
+Pause, edit or mock API requests and responses from your dev or staging app, and spot security issues. Local only.
 
 **Description:**
 
@@ -16,11 +16,15 @@ Pawse is a manual QA tool for testing your own development and staging APIs from
 Add a rule for your app origin and API origin, arm the tab, and use your app as normal. Matching requests pause in a side panel before they leave Chrome. Edit the full text body and request headers, then Forward, Forward original, or Drop.
 
 - Test authorization by removing the Authorization header or swapping in a test-role token
+- Edit responses before your app sees them, or mock an API that doesn’t exist yet
+- Edit query parameters, and (optionally) Cookie, Origin and User-Agent
+- Get passive security findings: CORS, cookie flags, missing headers, leaked card numbers, stack traces
+- Share rules as JSON files, back up settings, and review everything in a full-tab Workspace
 - Turn pausing on or off for a single API without touching your rules
 - Revisit any API you tested from the API index, with notes and outcomes
 - Copy a ready-made report for Jira, Slack, Markdown or plain text, with credentials redacted
 
-Pawse runs entirely on your device. It has no backend, no analytics, and makes no network requests of its own. Rules and the API index stay in your browser profile; request bodies are held in memory only.
+Pawse runs entirely on your device and collects nothing. It has no backend, no analytics, and makes no network requests of its own. Rules and the API index stay in your browser profile; request bodies are held in memory only unless you turn on Save request history, which keeps redacted copies in your browser profile.
 
 Pawse uses Chrome’s debugger to pause requests, so Chrome shows a “started debugging this browser” bar while a tab is armed. Use it only with systems you are authorized to test.
 
@@ -40,7 +44,7 @@ Pawse lets a tester pause, inspect, edit and forward or drop HTTP requests that 
 | --- | --- |
 | debugger | Required to pause a matching request before it is sent and continue it with the tester’s edits, using the DevTools Protocol Fetch domain. Attached only to the one tab the user explicitly arms, and detached on disarm or navigation. |
 | sidePanel | The request queue and editor live in Chrome’s side panel so the tester can keep the app visible. |
-| storage | Saves the user’s rules, settings and API index in local extension storage. Session storage (memory only) holds recent request snapshots for reports. |
+| storage | Saves the user’s rules, settings, API index and findings in local extension storage. Session storage (memory only) holds recent request snapshots for reports. If the user turns on Save request history, redacted snapshots are also kept in local storage. Nothing is synced or transmitted. |
 | clipboardWrite | Copies a bug report to the clipboard when the user selects Copy. |
 
 **Remote code:** No. All code is bundled in the package.
@@ -57,9 +61,11 @@ _Last updated: [date]_
 
 Pawse Interceptor (“Pawse”) is a browser extension for manual testing of web APIs.
 
-**What Pawse accesses.** When you arm a tab, Pawse uses Chrome’s debugger to read and, at your instruction, change the HTTP requests that tab sends to the API origins in your rules. It can see request URLs, headers and bodies for those requests.
+**What Pawse accesses.** When you arm a tab, Pawse uses Chrome’s debugger to read and, at your instruction, change the HTTP requests that tab sends to the API origins in your rules. It can see request URLs, headers and bodies for those requests, and, when you ask it to pause responses, the responses to them.
 
-**What Pawse stores.** Your rules, settings and an API index (method, origin, path pattern, test counts, outcomes, response status codes and your notes) are saved in Chrome’s local extension storage on your device. Paused request bodies and headers are kept in memory only and discarded when you decide on the request or disarm. Up to 25 recent request snapshots, with credential headers and secret body fields redacted, are kept in memory-only session storage so you can create reports; they are cleared when Chrome restarts or when you select Clear.
+**What Pawse stores.** Your rules, settings and an API index (method, origin, path pattern, test counts, outcomes, response status codes and your notes) are saved in Chrome’s local extension storage on your device. Paused request bodies and headers are kept in memory only and discarded when you decide on the request or disarm. Up to 25 recent request snapshots, with credential headers and secret body fields redacted, are kept in memory-only session storage so you can create reports; they are cleared when Chrome restarts or when you select Clear. Security findings (endpoint, check name, and header or cookie names, never values) are saved locally until you clear them.
+
+**Optional saved history.** Off by default. If you turn on Save request history in Settings, Pawse saves up to 500 request and response snapshots, including headers and bodies, in Chrome’s local extension storage on your device. Credential headers and secret fields are redacted before saving; other values in those bodies are saved as they were. Turning the setting off deletes the saved history, and Delete all Pawse data removes everything.
 
 **What Pawse sends.** Nothing. Pawse has no server, uses no analytics or telemetry, and makes no network requests of its own. Reports leave your device only when you copy or download them yourself.
 

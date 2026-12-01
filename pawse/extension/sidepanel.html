@@ -18,10 +18,18 @@
       </svg>
       <span class="wordmark">Pawse</span>
     </div>
-    <button class="switch" id="masterSwitch" role="switch" aria-checked="true" type="button">
-      <span class="track" aria-hidden="true"><span class="thumb"></span></span>
-      <span class="switch-label" id="masterLabel">Intercept on</span>
-    </button>
+    <div class="top-actions">
+      <button class="switch" id="masterSwitch" role="switch" aria-checked="true" type="button">
+        <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        <span class="switch-label" id="masterLabel">Intercept on</span>
+      </button>
+      <button class="icon-btn top-icon" id="openWorkspace" type="button" title="Open Workspace in a tab" aria-label="Open Workspace in a tab">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M2.5 7.5h15M7.5 7.5v9"/></svg>
+      </button>
+      <button class="icon-btn top-icon" id="openSettings" type="button" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></svg>
+      </button>
+    </div>
   </header>
 
   <section class="tabline" id="tabline" aria-live="polite">
@@ -38,6 +46,7 @@
     <button role="tab" id="tab-intercept" aria-controls="view-intercept" aria-selected="true" type="button">Intercept <span class="count" id="pausedCount" hidden></span></button>
     <button role="tab" id="tab-rules" aria-controls="view-rules" aria-selected="false" type="button">Rules</button>
     <button role="tab" id="tab-index" aria-controls="view-index" aria-selected="false" type="button">API index</button>
+    <button role="tab" id="tab-findings" aria-controls="view-findings" aria-selected="false" type="button">Findings <span class="count" id="findingsCount" hidden></span></button>
   </nav>
 
   <main>
@@ -48,6 +57,7 @@
     </section>
     <section id="view-rules" role="tabpanel" aria-labelledby="tab-rules" hidden></section>
     <section id="view-index" role="tabpanel" aria-labelledby="tab-index" hidden></section>
+    <section id="view-findings" role="tabpanel" aria-labelledby="tab-findings" hidden></section>
   </main>
 
   <dialog id="exportDialog" class="export" aria-labelledby="exportTitle">
