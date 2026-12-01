@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edit API responses in Chrome — Pawse</title>
+<meta name="description" content="Edit live API responses in Chrome with Pawse: change the status, headers or JSON body before your front-end receives them, to test error states and edge cases without a mock server. Local only.">
+<link rel="canonical" href="https://pawse.example.com/use-cases/edit-api-responses-in-chrome.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Edit API responses in Chrome — Pawse">
+<meta property="og:description" content="Edit live API responses in Chrome with Pawse: change the status, headers or JSON body before your front-end receives them, to test error states and edge cases without a mock server. Local only.">
+<meta property="og:url" content="https://pawse.example.com/use-cases/edit-api-responses-in-chrome.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Edit API responses in Chrome — Pawse">
+<meta name="twitter:description" content="Edit live API responses in Chrome with Pawse: change the status, headers or JSON body before your front-end receives them, to test error states and edge cases without a mock server. Local only.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I edit binary or streamed responses?", "acceptedAnswer": {"@type": "Answer", "text": "Those pass through unchanged with a notice. JSON and text responses are fully editable."}}, {"@type": "Question", "name": "Is this the same as a mock?", "acceptedAnswer": {"@type": "Answer", "text": "Related. Editing a response lets the real API run first; a mock answers without calling the API at all. Pawse does both."}}, {"@type": "Question", "name": "Will it break CORS?", "acceptedAnswer": {"@type": "Answer", "text": "No \u2014 Pawse keeps the response on the same origin and recomputes framing headers for you."}}]}</script>
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="../index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="../features.html">Features</a>
+<a href="../docs.html">Docs</a>
+<a href="../index.html#use-cases">Use cases</a>
+<a href="../privacy.html">Privacy</a>
+<a class="btn primary" href="../docs.html#install">Install</a>
+</nav></div></header>
+<main>
+<section class="hero" style="padding:52px 0 16px;text-align:left"><div class="wrap">
+<span class="tag">Use case</span>
+<h1 style="max-width:760px">Edit API responses before your front-end sees them</h1>
+<p class="lead" style="margin-left:0">Rewrite the status, headers or body of a live API response to test how your UI handles anything the backend might return.</p>
+<div class="cta" style="justify-content:flex-start"><a class="btn primary" href="../docs.html#install">Install Pawse</a><a class="btn" href="../features.html">All features</a></div>
+</div></section>
+<article class="prose">
+<p>Hard-to-reproduce states — an empty list, a 403, a malformed field — are easy when you can rewrite the response yourself. Pawse pauses the response after the API answers and lets you change it before your app receives it, with no server or mock framework.</p>
+<div class="shot" style="margin:24px 0"><div class="bar"><i></i><i></i><i></i></div><div class="body"><pre><span class="tok-mut"># Response to GET /api/orders/42</span>
+Status  <span class="tok-rem">200</span>  <span class="tok-mut">→</span>  <span class="tok-add">500</span>
+{
+  <span class="tok-rem">"status": "open"</span>  <span class="tok-mut">→</span>  <span class="tok-add">"error": "Server error"</span>
+}</pre></div></div>
+<h2>How to do it with Pawse</h2>
+<ol><li><strong>Add a response rule.</strong> Create a rule for the endpoint and set <em>Pause: Responses</em>.</li><li><strong>Trigger the call.</strong> Use your app; the response pauses in the side panel.</li><li><strong>Edit it.</strong> Change the status (e.g. 200 → 500), tweak headers, or edit the JSON body.</li><li><strong>Send it on.</strong> Your front-end receives your edited response as if it came from the API.</li></ol>
+<h2>Good to know</h2>
+<h3>Can I edit binary or streamed responses?</h3><p>Those pass through unchanged with a notice. JSON and text responses are fully editable.</p><h3>Is this the same as a mock?</h3><p>Related. Editing a response lets the real API run first; a mock answers without calling the API at all. Pawse does both.</p><h3>Will it break CORS?</h3><p>No — Pawse keeps the response on the same origin and recomputes framing headers for you.</p>
+<div class="callout" style="margin-top:28px"><strong>Local only.</strong> Pawse runs entirely in your browser — no backend, no telemetry. <a href="../privacy.html">Read the privacy policy</a>.</div>
+<p style="margin-top:28px"><a class="btn primary lg" href="../docs.html#install">Get started with Pawse</a></p>
+</article>
+</main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a><a href="use-cases/mock-api-errors.html">Mock errors</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

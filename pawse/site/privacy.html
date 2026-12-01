@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pawse privacy policy — local only, collects nothing</title>
+<meta name="description" content="Pawse collects nothing: no analytics, backend, account or remote code. Everything stays in your Chrome profile. Read exactly what Pawse stores, where, and for how long.">
+<link rel="canonical" href="https://pawse.example.com/privacy.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pawse privacy policy — local only, collects nothing">
+<meta property="og:description" content="Pawse collects nothing: no analytics, backend, account or remote code. Everything stays in your Chrome profile. Read exactly what Pawse stores, where, and for how long.">
+<meta property="og:url" content="https://pawse.example.com/privacy.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pawse privacy policy — local only, collects nothing">
+<meta name="twitter:description" content="Pawse collects nothing: no analytics, backend, account or remote code. Everything stays in your Chrome profile. Read exactly what Pawse stores, where, and for how long.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="./index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="features.html">Features</a>
+<a href="docs.html">Docs</a>
+<a href="index.html#use-cases">Use cases</a>
+<a href="privacy.html">Privacy</a>
+<a class="btn primary" href="docs.html#install">Install</a>
+</nav></div></header>
+<main>
+<article class="prose">
+<h1>Privacy policy</h1>
+<p><em>Last updated: 2026-12-01. Replace this date and the contact line before you publish.</em></p>
+<div class="callout"><strong>Pawse collects nothing.</strong> No analytics, no telemetry, no account, no backend, and no remote code. Pawse makes no network requests of its own; it only holds or rewrites the requests your app makes.</div>
+
+<h2>What Pawse accesses</h2>
+<p>When you arm a tab, Pawse uses Chrome’s debugger to read and, at your instruction, change the HTTP requests that tab sends to the API origins in your rules — and, when you ask it to pause responses, the responses to them. It can see request and response URLs, headers and bodies for those calls.</p>
+
+<h2>What Pawse stores</h2>
+<table>
+<thead><tr><th>Data</th><th>Where</th><th>Lifetime</th></tr></thead>
+<tbody>
+<tr><td>Rules, settings, API index, notes, auth profiles</td><td>chrome.storage.local (your device)</td><td>Until you delete them or uninstall</td></tr>
+<tr><td>Security findings (endpoint, check, header/cookie name — never values)</td><td>chrome.storage.local</td><td>Until you clear them</td></tr>
+<tr><td>Paused request/response headers, bodies, drafts</td><td>Service worker memory</td><td>Until you decide, the timeout, or disarm</td></tr>
+<tr><td>Last 25 requests, redacted</td><td>chrome.storage.session (memory)</td><td>Until Chrome restarts or you clear them</td></tr>
+<tr><td>Saved history (opt-in, off by default), redacted</td><td>chrome.storage.local</td><td>Until you turn it off, delete it, or uninstall</td></tr>
+</tbody>
+</table>
+
+<h2>Auth profiles</h2>
+<p>If you create auth profiles, the header values you enter (such as tokens) are stored locally in your Chrome profile so Pawse can replay requests as those identities. They’re never shown back to you or transmitted anywhere by Pawse. They’re used only when you explicitly run a replay, which sends them to the API you’re testing from your own browser.</p>
+
+<h2>What Pawse sends</h2>
+<p>Nothing, on its own. Pawse has no server and makes no background requests. The only network traffic is the requests you choose to forward or replay to your own API, which would have happened anyway, and reports leave your device only when you copy or download them yourself.</p>
+
+<h2>Sharing &amp; removal</h2>
+<p>Pawse does not sell, share or transfer any data. Uninstalling Pawse, or using <em>Delete all Pawse data</em> in Settings, removes everything it stored.</p>
+
+<h2>Contact</h2>
+<p>Questions about this policy: <em>[your team email]</em>.</p>
+</article>
+</main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a><a href="use-cases/mock-api-errors.html">Mock errors</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

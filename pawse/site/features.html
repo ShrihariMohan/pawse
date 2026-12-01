@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pawse features — interception, mocking, replay & security checks</title>
+<meta name="description" content="Full feature list: pause and edit API requests and responses, mock and inject latency, auto-tamper rules, auth profiles and Replay-as for IDOR/BOLA, JWT inspector, passive security checks, OpenAPI coverage, and Jira/HAR/CSV reports.">
+<link rel="canonical" href="https://pawse.example.com/features.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pawse features — interception, mocking, replay & security checks">
+<meta property="og:description" content="Full feature list: pause and edit API requests and responses, mock and inject latency, auto-tamper rules, auth profiles and Replay-as for IDOR/BOLA, JWT inspector, passive security checks, OpenAPI coverage, and Jira/HAR/CSV reports.">
+<meta property="og:url" content="https://pawse.example.com/features.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pawse features — interception, mocking, replay & security checks">
+<meta name="twitter:description" content="Full feature list: pause and edit API requests and responses, mock and inject latency, auto-tamper rules, auth profiles and Replay-as for IDOR/BOLA, JWT inspector, passive security checks, OpenAPI coverage, and Jira/HAR/CSV reports.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="./index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="features.html">Features</a>
+<a href="docs.html">Docs</a>
+<a href="index.html#use-cases">Use cases</a>
+<a href="privacy.html">Privacy</a>
+<a class="btn primary" href="docs.html#install">Install</a>
+</nav></div></header>
+<main>
+<section class="hero" style="padding:56px 0 20px"><div class="wrap">
+<h1>Every feature in Pawse</h1>
+<p class="lead">A complete manual testing bench for your own dev and staging APIs — interception, mocking, security checks and reporting, all running locally in Chrome.</p>
+</div></section>
+<section class="wrap"><div class="grid">
+<div class="card"><h3>Request interception</h3><ul class="checks"><li>Pause matching requests from an armed tab</li><li>Edit the full text body, pretty-printed JSON</li><li>Edit query parameters in a table</li><li>Edit request headers; Cookie/Origin/User-Agent behind an advanced toggle</li><li>Forward, Forward original, or Drop</li></ul></div>
+<div class="card"><h3>Response interception</h3><ul class="checks"><li>Pause the response after the API answers</li><li>Change status, headers and body</li><li>Catch the response of a single request on demand</li><li>Streamed and binary responses pass through safely</li></ul></div>
+<div class="card"><h3>Mocking & latency</h3><ul class="checks"><li>Answer a request without calling the API</li><li>Set status, content type and body</li><li>Inject a delay to simulate a slow API</li><li>Preflights answered locally so mocks just work</li></ul></div>
+<div class="card"><h3>Auto-tamper rules</h3><ul class="checks"><li>Rewrite every matching request or response with no pausing</li><li>Set/remove headers, query params and JSON fields</li><li>Replace text; set response status</li><li>Lossless JSON keeps big IDs and decimals exact</li><li>Group rules and add latency</li></ul></div>
+<div class="card"><h3>Auth profiles & Replay</h3><ul class="checks"><li>Save header overrides per identity (User A, B, admin)</li><li>Repeater: resend a request with your edits</li><li>Replay as several profiles side by side</li><li>IDOR/BOLA flag when a forbidden identity gets a 2xx</li><li>Secrets stay on your device</li></ul></div>
+<div class="card"><h3>Passive security checks</h3><ul class="checks"><li>CORS: reflected origin, null origin, * with credentials</li><li>Cookies: missing Secure, HttpOnly, SameSite</li><li>Missing nosniff / HSTS, cacheable authed responses</li><li>Card numbers, stack traces, SQL errors, JWTs in responses</li><li>Names only — never values</li></ul></div>
+<div class="card"><h3>JWT inspector</h3><ul class="checks"><li>Decode header and payload</li><li>See expiry and claim times</li><li>Set exp, expire now, switch to alg:none</li><li>Re-sign HS256/384/512 with your secret, locally</li><li>Apply the edited token back to the request</li></ul></div>
+<div class="card"><h3>Boundary-value snippets</h3><ul class="checks"><li>Empty, null, 0, -1, max int, over-64-bit</li><li>10k-character strings and unicode</li><li>SQL, XSS, path-traversal and template probes</li><li>Target a JSON field or insert at the cursor</li></ul></div>
+<div class="card"><h3>API index & coverage</h3><ul class="checks"><li>Every API you touch, with outcomes and notes</li><li>Import OpenAPI / Swagger for coverage</li><li>Star, filter and add ticket numbers</li><li>Per-API pause switch</li></ul></div>
+<div class="card"><h3>Reports & export</h3><ul class="checks"><li>Jira, Markdown, Slack and plain text</li><li>HAR and CSV export</li><li>Copy as cURL or fetch (credentials redacted)</li><li>Evidence screenshots from the armed tab</li></ul></div>
+<div class="card"><h3>Workspace</h3><ul class="checks"><li>Full-tab view of index, findings, history and Repeater</li><li>Sortable tables with inline notes</li><li>Report preview per request</li><li>Same local data as the side panel</li></ul></div>
+<div class="card"><h3>Privacy & control</h3><ul class="checks"><li>No backend, telemetry, account or remote code</li><li>Opt-in saved history, redacted</li><li>Export/import rules and settings as JSON</li><li>One click to delete everything</li></ul></div>
+</div></section>
+<section class="wrap" style="text-align:center;padding:40px 0"><a class="btn primary lg" href="docs.html#install">Install Pawse</a></section>
+</main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a><a href="use-cases/mock-api-errors.html">Mock errors</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

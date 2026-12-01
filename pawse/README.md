@@ -112,6 +112,24 @@ On any paused body, **Test values** inserts one-click fuzzing values: empty, `nu
 
 Off by default, multipart form uploads pass through unchanged. Turn on **Pause multipart form uploads** in Settings to pause them and edit their headers (for example to test upload auth); the body is shown read-only.
 
+### Auth profiles and Replay (IDOR/BOLA)
+
+Create **auth profiles** in Settings — a named set of request-header overrides for each identity you test as (User A, User B, admin, no auth). The values are secrets kept only on your device. In the Workspace **Repeater**, resend any captured request as one or more profiles and compare the responses side by side. Mark a profile as **should be denied**, and Pawse raises a high finding if replaying as it still returns a 2xx — the classic IDOR/BOLA signal. The Repeater also resends a request with your own edits any number of times.
+
+### Evidence, HAR and OpenAPI
+
+- **Capture screenshot** of the armed tab (via CDP) as evidence.
+- **Export HAR** of your request history (credentials redacted) for other tools.
+- **Import OpenAPI / Swagger** (JSON) to seed the API index, then watch the **coverage** bar ("tested X of Y") as you work. Filter the index by **From spec**.
+
+### Keyboard shortcuts
+
+With a paused request selected: `F` forward, `O` forward original, `D` drop.
+
+### Stay armed on reload
+
+Off by default. Turn on **Stay armed when the page reloads** in Settings so a same-origin reload keeps the tab armed; navigating to a different origin still disarms.
+
 ### Settings page
 
 Open it from the gear in the side panel (or `chrome://extensions` > Pawse > Extension options):
@@ -119,7 +137,9 @@ Open it from the gear in the side panel (or `chrome://extensions` > Pawse > Exte
 - **Privacy and data:** what Pawse stores and where, the opt-in **Save request history** switch, **Delete saved history**, **Delete all Pawse data**.
 - **Interception:** release timeout (default 120 seconds; keep it shorter than your app's own timeout), blocking out-of-scope redirects of edited requests, auto-format, passive checks.
 - **Header editing:** the advanced switch above.
-- **Tools and testing:** pause multipart uploads, and redact credentials in Copy as cURL / fetch. (The snippets, JWT inspector and copy tools are always available on a paused request.)
+- **Tools and testing:** pause multipart uploads, and redact credentials in Copy as cURL / fetch.
+- **Auth profiles:** header-override sets for Replay as another identity (IDOR/BOLA).
+- **Stay armed on reload** toggle lives under Interception. (The snippets, JWT inspector and copy tools are always available on a paused request.)
 - **Rules:** switch or delete rules, **Export rules** to a `.json` file, **Import rules** (validated, previewed, add or replace).
 - **Backup and restore:** export or import settings and rules in one file, optionally with the API index and notes.
 - **Workspace:** opens the Workspace.
@@ -172,6 +192,10 @@ npm run test:e2e         # in another terminal; needs Playwright with Chromium
 ```
 
 For manual testing, open http://127.0.0.1:4100 and add the rule shown on that page. http://127.0.0.1:4200/__log lists exactly what reached each server, so you can check server-side that a held request didn’t arrive and a forwarded one arrived once.
+
+## The website
+
+A static marketing and docs site lives in `site/` (home, features, docs, privacy policy, and SEO use-case pages), themed to match the extension. See `site/README.md` to set your domain and host it. Regenerate the pages with `python3 scripts/gen-site.py`.
 
 ## Host it
 

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock API errors and slow responses — Pawse</title>
+<meta name="description" content="Mock API errors, timeouts and empty states in Chrome with Pawse: answer a request with a chosen status, body and delay without calling the backend, to test loading and error handling. Local only.">
+<link rel="canonical" href="https://pawse.example.com/use-cases/mock-api-errors.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Mock API errors and slow responses — Pawse">
+<meta property="og:description" content="Mock API errors, timeouts and empty states in Chrome with Pawse: answer a request with a chosen status, body and delay without calling the backend, to test loading and error handling. Local only.">
+<meta property="og:url" content="https://pawse.example.com/use-cases/mock-api-errors.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Mock API errors and slow responses — Pawse">
+<meta name="twitter:description" content="Mock API errors, timeouts and empty states in Chrome with Pawse: answer a request with a chosen status, body and delay without calling the backend, to test loading and error handling. Local only.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does Pawse handle the CORS preflight?", "acceptedAnswer": {"@type": "Answer", "text": "Yes \u2014 it answers the preflight for mock rules itself, so a mocked endpoint works even if it doesn\u2019t exist yet."}}, {"@type": "Question", "name": "Can I simulate a timeout?", "acceptedAnswer": {"@type": "Answer", "text": "Set a delay longer than your app\u2019s request timeout to see how it handles a stall."}}, {"@type": "Question", "name": "Can I mock an endpoint that isn\u2019t built?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. That\u2019s a common use \u2014 build the front-end against a mocked response before the API exists."}}]}</script>
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="../index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="../features.html">Features</a>
+<a href="../docs.html">Docs</a>
+<a href="../index.html#use-cases">Use cases</a>
+<a href="../privacy.html">Privacy</a>
+<a class="btn primary" href="../docs.html#install">Install</a>
+</nav></div></header>
+<main>
+<section class="hero" style="padding:52px 0 16px;text-align:left"><div class="wrap">
+<span class="tag">Use case</span>
+<h1 style="max-width:760px">Mock API errors, timeouts and empty states</h1>
+<p class="lead" style="margin-left:0">Answer a request yourself — force a 500, a slow response or an empty payload — without touching the backend or writing a mock server.</p>
+<div class="cta" style="justify-content:flex-start"><a class="btn primary" href="../docs.html#install">Install Pawse</a><a class="btn" href="../features.html">All features</a></div>
+</div></section>
+<article class="prose">
+<p>You need to see how your app behaves when the API fails, stalls or returns nothing. Pawse can answer a matching request directly, so the API is never called. Set the status, body and an optional delay, and test your loading and error paths in seconds.</p>
+<div class="shot" style="margin:24px 0"><div class="bar"><i></i><i></i><i></i></div><div class="body"><pre><span class="tok-mut"># Rule: Mock  GET /api/**</span>
+Status      <span class="tok-add">503 Service Unavailable</span>
+Delay       <span class="tok-add">2000 ms</span>
+Body        {"error":"maintenance"}
+<span class="tok-mut"># The API is never called.</span></pre></div></div>
+<h2>How to do it with Pawse</h2>
+<ol><li><strong>Add a mock rule.</strong> Create a rule for the endpoint and choose <em>Action: Mock</em>.</li><li><strong>Set the response.</strong> Pick a status (e.g. 503), a content type and a body. Add a delay to simulate a slow API.</li><li><strong>Use your app.</strong> Matching requests get your mocked response; the real API is never contacted.</li><li><strong>Or mock one request.</strong> On any paused request, use the Mock tab to answer just that one.</li></ol>
+<h2>Good to know</h2>
+<h3>Does Pawse handle the CORS preflight?</h3><p>Yes — it answers the preflight for mock rules itself, so a mocked endpoint works even if it doesn’t exist yet.</p><h3>Can I simulate a timeout?</h3><p>Set a delay longer than your app’s request timeout to see how it handles a stall.</p><h3>Can I mock an endpoint that isn’t built?</h3><p>Yes. That’s a common use — build the front-end against a mocked response before the API exists.</p>
+<div class="callout" style="margin-top:28px"><strong>Local only.</strong> Pawse runs entirely in your browser — no backend, no telemetry. <a href="../privacy.html">Read the privacy policy</a>.</div>
+<p style="margin-top:28px"><a class="btn primary lg" href="../docs.html#install">Get started with Pawse</a></p>
+</article>
+</main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a><a href="use-cases/mock-api-errors.html">Mock errors</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

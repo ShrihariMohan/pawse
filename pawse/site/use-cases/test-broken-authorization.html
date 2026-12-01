@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test broken authorization (IDOR / BOLA) in Chrome — Pawse</title>
+<meta name="description" content="Test for IDOR and BOLA (broken object-level authorization) in Chrome: strip a token or replay an API request as another user with Pawse, and get a finding when a forbidden identity still gets a 2xx. Local only.">
+<link rel="canonical" href="https://pawse.example.com/use-cases/test-broken-authorization.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Test broken authorization (IDOR / BOLA) in Chrome — Pawse">
+<meta property="og:description" content="Test for IDOR and BOLA (broken object-level authorization) in Chrome: strip a token or replay an API request as another user with Pawse, and get a finding when a forbidden identity still gets a 2xx. Local only.">
+<meta property="og:url" content="https://pawse.example.com/use-cases/test-broken-authorization.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Test broken authorization (IDOR / BOLA) in Chrome — Pawse">
+<meta name="twitter:description" content="Test for IDOR and BOLA (broken object-level authorization) in Chrome: strip a token or replay an API request as another user with Pawse, and get a finding when a forbidden identity still gets a 2xx. Local only.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I test without a second account?", "acceptedAnswer": {"@type": "Answer", "text": "Yes \u2014 removing the <code>Authorization</code> header or cookie and getting a 2xx is itself flagged. A second token just makes the test stronger."}}, {"@type": "Question", "name": "Does the replay use real cookies?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Replays run from your armed tab, so the request carries the page\u2019s cookies and respects CORS, exactly like your app."}}, {"@type": "Question", "name": "Where do the tokens go?", "acceptedAnswer": {"@type": "Answer", "text": "Auth-profile values stay in your Chrome profile and are only sent to your own API when you run a replay."}}]}</script>
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="../index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="../features.html">Features</a>
+<a href="../docs.html">Docs</a>
+<a href="../index.html#use-cases">Use cases</a>
+<a href="../privacy.html">Privacy</a>
+<a class="btn primary" href="../docs.html#install">Install</a>
+</nav></div></header>
+<main>
+<section class="hero" style="padding:52px 0 16px;text-align:left"><div class="wrap">
+<span class="tag">Use case</span>
+<h1 style="max-width:760px">Test for IDOR and broken object-level authorization in the browser</h1>
+<p class="lead" style="margin-left:0">Remove a token or replay a request as another user, and see whether your API still hands back data it shouldn’t.</p>
+<div class="cta" style="justify-content:flex-start"><a class="btn primary" href="../docs.html#install">Install Pawse</a><a class="btn" href="../features.html">All features</a></div>
+</div></section>
+<article class="prose">
+<p>Broken object-level authorization (BOLA/IDOR) is the top API security risk: an endpoint returns another user’s record because it never checks who’s asking. Pawse makes it a two-click test — strip the <code>Authorization</code> header and resend, or replay the exact request as a different identity and compare the responses.</p>
+<div class="shot" style="margin:24px 0"><div class="bar"><i></i><i></i><i></i></div><div class="body"><pre><span class="tok-mut"># GET /api/orders/42  replayed as two identities</span>
+As sent  <span class="tok-add">200 OK</span>   {"id":42,"status":"open"}
+Viewer   <span class="tok-rem">200 OK</span>   {"id":42,"status":"open"}   <span class="tok-rem">← Possible IDOR</span>
+Admin    200 OK   {"id":42,"status":"open"}   (same as sent)</pre></div></div>
+<h2>How to do it with Pawse</h2>
+<ol><li><strong>Add an auth profile.</strong> In Settings, save the token for a low-privilege user as a profile, and mark it “should be denied”.</li><li><strong>Capture a request.</strong> Arm your app’s tab and trigger the call you want to test, e.g. <code>GET /api/orders/42</code>.</li><li><strong>Replay as the other user.</strong> In the Workspace Repeater, resend it as that profile. Pawse shows both responses side by side.</li><li><strong>Read the verdict.</strong> If the forbidden profile still gets a 2xx, Pawse raises a high <em>Possible IDOR/BOLA</em> finding.</li></ol>
+<h2>Good to know</h2>
+<h3>Can I test without a second account?</h3><p>Yes — removing the <code>Authorization</code> header or cookie and getting a 2xx is itself flagged. A second token just makes the test stronger.</p><h3>Does the replay use real cookies?</h3><p>Yes. Replays run from your armed tab, so the request carries the page’s cookies and respects CORS, exactly like your app.</p><h3>Where do the tokens go?</h3><p>Auth-profile values stay in your Chrome profile and are only sent to your own API when you run a replay.</p>
+<div class="callout" style="margin-top:28px"><strong>Local only.</strong> Pawse runs entirely in your browser — no backend, no telemetry. <a href="../privacy.html">Read the privacy policy</a>.</div>
+<p style="margin-top:28px"><a class="btn primary lg" href="../docs.html#install">Get started with Pawse</a></p>
+</article>
+</main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a><a href="use-cases/mock-api-errors.html">Mock errors</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pawse docs — install and usage guide</title>
+<meta name="description" content="How to install and use Pawse: add a rule, arm a tab, edit requests and responses, mock APIs, auto-tamper, replay as another user to test IDOR/BOLA, read findings, and export Jira or HAR reports.">
+<link rel="canonical" href="https://pawse.example.com/docs.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pawse docs — install and usage guide">
+<meta property="og:description" content="How to install and use Pawse: add a rule, arm a tab, edit requests and responses, mock APIs, auto-tamper, replay as another user to test IDOR/BOLA, read findings, and export Jira or HAR reports.">
+<meta property="og:url" content="https://pawse.example.com/docs.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pawse docs — install and usage guide">
+<meta name="twitter:description" content="How to install and use Pawse: add a rule, arm a tab, edit requests and responses, mock APIs, auto-tamper, replay as another user to test IDOR/BOLA, read findings, and export Jira or HAR reports.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="./index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="features.html">Features</a>
+<a href="docs.html">Docs</a>
+<a href="index.html#use-cases">Use cases</a>
+<a href="privacy.html">Privacy</a>
+<a class="btn primary" href="docs.html#install">Install</a>
+</nav></div></header>
+<main>
+<article class="prose">
+<h1>Pawse documentation</h1>
+<p>Pawse is a manual QA and security tool for testing your <em>own</em> development and staging APIs from the browser. It uses Chrome’s debugger to pause a request before it leaves the browser, so you can edit it, mock it, or replay it — then checks what comes back for common security problems.</p>
+
+<h2 id="install">Install</h2>
+<h3>For your team (Chrome Web Store)</h3>
+<ol>
+<li>Publish Pawse privately to your Google Workspace domain, or as an unlisted item, from the Chrome Web Store Developer Dashboard.</li>
+<li>Share the store link, or have an admin force-install it from <code>Admin console → Chrome → Apps &amp; extensions</code>.</li>
+</ol>
+<h3>Load unpacked (local)</h3>
+<ol>
+<li>Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</li>
+<li>Choose <strong>Load unpacked</strong> and select the <code>extension</code> folder.</li>
+<li>Pin Pawse and open its side panel.</li>
+</ol>
+<div class="callout"><strong>Note:</strong> Pawse needs the <code>debugger</code> permission to pause requests, so Chrome shows a “started debugging this browser” bar while a tab is armed. That bar is Chrome’s and can’t be hidden. Use Pawse only on systems you’re authorized to test.</div>
+
+<h2>Quick start</h2>
+<ol>
+<li><strong>Add a rule.</strong> In the <em>Rules</em> tab, enter your app origin (the site in the tab), the API origin, a method and a path. The preview shows whether an example URL would pause.</li>
+<li><strong>Arm the tab.</strong> Open your app and click <em>Arm this tab</em>.</li>
+<li><strong>Use your app.</strong> Matching requests pause in the side panel. Edit the <em>Body</em>, <em>Query</em> and <em>Headers</em>, then <em>Forward</em>, <em>Forward original</em>, or <em>Drop</em>.</li>
+</ol>
+
+<h2>Path syntax</h2>
+<p>Exact by default. Use <code>:id</code> or <code>{id}</code> for one segment, <code>*</code> within a segment, and <code>**</code> for anything. Query strings are ignored when matching.</p>
+
+<h2>Editing responses</h2>
+<p>Give a rule <strong>Pause: Responses</strong> (or Requests and responses). The response pauses after the API answers; edit its status, headers or body, then send it on. Or tick <em>Also pause the response</em> on a single paused request.</p>
+
+<h2>Mocking</h2>
+<p>A rule with <strong>Action: Mock</strong> answers the request itself — the API is never contacted. Set a status, body and optional delay to simulate errors, empty states and slow APIs.</p>
+
+<h2>Auto-tamper</h2>
+<p>A rule with <strong>Action: Auto-tamper</strong> rewrites every match and forwards it without pausing. Add actions like “remove header Authorization” or “set body <code>$.amount</code> to <code>-1</code>”. JSON edits are lossless, so large IDs and decimal amounts keep their exact digits.</p>
+
+<h2>Replay as another user (IDOR/BOLA)</h2>
+<p>Create <strong>auth profiles</strong> in Settings — a token for each identity you test as. In the Workspace <em>Repeater</em>, resend any captured request as one or more profiles and compare the responses. Mark a profile as “should be denied”, and Pawse raises a high finding if it still gets a 2xx.</p>
+
+<h2>Findings</h2>
+<p>With passive checks on, Pawse inspects the responses your app already receives for CORS, cookie and header problems, leaked card numbers, stack traces and database errors, and for requests that still succeed after you remove credentials. Findings record the endpoint, the check and a header or cookie <em>name</em> — never values.</p>
+
+<h2>Reports &amp; export</h2>
+<p>Copy a ready-made report for Jira, Markdown, Slack or plain text, with credentials redacted. From the Workspace, export the API index as CSV, your history as HAR, or back up your rules and settings as JSON.</p>
+
+<h2>Keyboard shortcuts</h2>
+<p>With a paused request selected: <code>F</code> forward, <code>O</code> forward original, <code>D</code> drop.</p>
+
+<h2>Data handling</h2>
+<p>See the <a href="privacy.html">privacy policy</a>. In short: no backend, no telemetry, no account, no remote code. Everything stays in your Chrome profile, and you can delete it all from Settings.</p>
+</article>
+</main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a><a href="use-cases/mock-api-errors.html">Mock errors</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pawse — Pause, edit and test your own APIs in Chrome</title>
+<meta name="description" content="Pawse is a local-only Chrome extension for manual API and security testing. Pause requests and responses, edit or mock them, replay as another user to find IDOR/BOLA, inspect JWTs, and export Jira or HAR reports.">
+<link rel="canonical" href="https://pawse.example.com/index.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pawse — Pause, edit and test your own APIs in Chrome">
+<meta property="og:description" content="Pawse is a local-only Chrome extension for manual API and security testing. Pause requests and responses, edit or mock them, replay as another user to find IDOR/BOLA, inspect JWTs, and export Jira or HAR reports.">
+<meta property="og:url" content="https://pawse.example.com/index.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pawse — Pause, edit and test your own APIs in Chrome">
+<meta name="twitter:description" content="Pawse is a local-only Chrome extension for manual API and security testing. Pause requests and responses, edit or mock them, replay as another user to find IDOR/BOLA, inspect JWTs, and export Jira or HAR reports.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="./index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="features.html">Features</a>
+<a href="docs.html">Docs</a>
+<a href="index.html#use-cases">Use cases</a>
+<a href="privacy.html">Privacy</a>
+<a class="btn primary" href="docs.html#install">Install</a>
+</nav></div></header>
+<main>
+<section class="hero"><div class="wrap">
+<span class="tag"><svg width="14" height="14" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5"/></svg> Chrome extension · Manifest V3 · Local only</span>
+<h1>Pause, edit and break your own APIs — right in the browser.</h1>
+<p class="lead">Pawse holds a request from your dev or staging app before it reaches the API, lets you edit the body, query, headers or the response, mock it, or replay it as another user — then spots the security problems in what comes back. No backend, no telemetry, nothing leaves your machine.</p>
+<div class="cta"><a class="btn primary lg" href="docs.html#install">Install for your team</a><a class="btn lg" href="features.html">See all features</a></div>
+<p class="note">Works in Chrome 118+. Collects nothing. Free.</p>
+<div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="body"><pre><span class="tok-mut"># Paused: POST /api/orders</span>
+{
+  <span class="tok-key">"sku"</span>: "PAW-1",
+  <span class="tok-rem">"qty": 2,</span>       <span class="tok-mut">→</span>  <span class="tok-add">"qty": -1,</span>
+  <span class="tok-key">"role"</span>: "user"   <span class="tok-mut">→</span>  <span class="tok-add">"role": "admin"</span>
+}
+<span class="tok-mut"># Header  Authorization: removed</span>
+<span class="tok-mut"># Forward · Forward original · Drop · Mock</span></pre></div></div>
+</div></section>
+
+<section class="wrap"><h2>Everything a manual API test needs</h2>
+<div class="grid">
+<div class="card"><div class="ic">⏸</div><h3>Intercept requests</h3><p>Pause matching calls from an armed tab, edit the full body, query string and headers, then forward, forward original, or drop.</p></div>
+<div class="card"><div class="ic">↩</div><h3>Edit responses</h3><p>Pause the response too. Change its status, headers and body before your app ever sees it — test error states and empty results.</p></div>
+<div class="card"><div class="ic">🎭</div><h3>Mock & inject latency</h3><p>Answer a request without calling the API at all. Simulate 500s, slow responses and APIs that don’t exist yet.</p></div>
+<div class="card"><div class="ic">🧑‍🤝‍🧑</div><h3>Replay as another user</h3><p>Save auth profiles and resend any request as User B or an admin. Pawse flags IDOR/BOLA when a forbidden identity still gets a 2xx.</p></div>
+<div class="card"><div class="ic">🛡️</div><h3>Passive security checks</h3><p>CORS mistakes, cookie flags, missing headers, leaked card numbers, stack traces and database errors — found in responses you already receive.</p></div>
+<div class="card"><div class="ic">🔧</div><h3>Auto-tamper rules</h3><p>Rewrite every matching request or response automatically — strip <code>Authorization</code> on <code>/admin/**</code>, force a field, inject latency — for regression runs.</p></div>
+<div class="card"><div class="ic">🔑</div><h3>JWT inspector</h3><p>Decode, edit and re-sign JSON Web Tokens. Test <code>alg:none</code>, tamper with claims, expire a token — all on your device.</p></div>
+<div class="card"><div class="ic">📊</div><h3>Index, coverage & reports</h3><p>Every API you touch is tracked. Import an OpenAPI spec for coverage, and export Jira, Markdown, Slack, CSV or HAR reports.</p></div>
+<div class="card"><div class="ic">📋</div><h3>Copy as cURL / fetch</h3><p>Turn any captured request into a command you can re-run in a terminal or the console — with credentials redacted by default.</p></div>
+</div></section>
+
+<div class="band mint"><div class="wrap two-col">
+<div><h2 style="margin-top:0">Your data never leaves the browser</h2>
+<p>Pawse makes no network requests of its own. There’s no backend, no analytics, no account and no remote code. Rules, settings and the API index stay in your Chrome profile; request bodies are held in memory only unless you explicitly turn on saved history.</p>
+<ul class="checks"><li>No telemetry or tracking</li><li>No server to send data to</li><li>Credentials redacted in every report</li><li>One click to delete everything</li></ul></div>
+<div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="body"><pre><span class="tok-key">Pawse collects nothing.</span>
+
+No analytics. No backend. No account.
+No remote code. No synced storage.
+
+Rules & index   → chrome.storage.local
+Request bodies  → memory only
+Reports         → copied by you, redacted</pre></div></div>
+</div></div>
+
+<section class="wrap" id="use-cases"><h2>Built for these jobs</h2>
+<div class="grid">
+<a class="card" href="use-cases/test-broken-authorization.html"><div class="ic">🔓</div><h3>Test broken authorization (IDOR/BOLA)</h3><p>Remove a token or replay as another user and see whether the API still answers.</p></a>
+<a class="card" href="use-cases/edit-api-responses-in-chrome.html"><div class="ic">✏️</div><h3>Edit API responses in Chrome</h3><p>Rewrite status, headers and body to test how your front-end handles anything.</p></a>
+<a class="card" href="use-cases/mock-api-errors.html"><div class="ic">⚠️</div><h3>Mock API errors & slow responses</h3><p>Force 500s, timeouts and empty states without touching the backend.</p></a>
+<a class="card" href="use-cases/modify-request-headers.html"><div class="ic">🧩</div><h3>Modify request headers</h3><p>Edit Authorization, cookies, Origin and custom headers to probe your API.</p></a>
+</div></section>
+
+<section class="wrap" style="text-align:center;padding:48px 0">
+<h2>Ready to test your API?</h2>
+<p style="max-width:520px;margin:0 auto 24px">Load Pawse, arm a tab, and pause your first request in under a minute.</p>
+<a class="btn primary lg" href="docs.html#install">Get started</a>
+</section>
+</main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a><a href="use-cases/mock-api-errors.html">Mock errors</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

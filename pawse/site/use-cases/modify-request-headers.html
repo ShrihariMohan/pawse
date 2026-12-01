@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modify request headers in Chrome — Pawse</title>
+<meta name="description" content="Modify request headers in Chrome with Pawse: edit Authorization, cookies, Origin, User-Agent and custom headers on a live request, or automate it with a rule, to probe your API. Local only.">
+<link rel="canonical" href="https://pawse.example.com/use-cases/modify-request-headers.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Modify request headers in Chrome — Pawse">
+<meta property="og:description" content="Modify request headers in Chrome with Pawse: edit Authorization, cookies, Origin, User-Agent and custom headers on a live request, or automate it with a rule, to probe your API. Local only.">
+<meta property="og:url" content="https://pawse.example.com/use-cases/modify-request-headers.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Modify request headers in Chrome — Pawse">
+<meta name="twitter:description" content="Modify request headers in Chrome with Pawse: edit Authorization, cookies, Origin, User-Agent and custom headers on a live request, or automate it with a rule, to probe your API. Local only.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I edit Cookie and Origin?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, with advanced header editing on. Pawse enforces the locks in the service worker, not just the UI."}}, {"@type": "Question", "name": "Will a spoofed Origin get flagged?", "acceptedAnswer": {"@type": "Answer", "text": "Yes \u2014 if the API reflects your edited Origin and allows it, Pawse raises a CORS finding."}}, {"@type": "Question", "name": "Can I apply a header change to every request?", "acceptedAnswer": {"@type": "Answer", "text": "Yes \u2014 an auto-tamper rule does it automatically, with no pausing."}}]}</script>
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="../index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="../features.html">Features</a>
+<a href="../docs.html">Docs</a>
+<a href="../index.html#use-cases">Use cases</a>
+<a href="../privacy.html">Privacy</a>
+<a class="btn primary" href="../docs.html#install">Install</a>
+</nav></div></header>
+<main>
+<section class="hero" style="padding:52px 0 16px;text-align:left"><div class="wrap">
+<span class="tag">Use case</span>
+<h1 style="max-width:760px">Modify request headers before they reach your API</h1>
+<p class="lead" style="margin-left:0">Edit Authorization, cookies, Origin, User-Agent and custom headers on a live request to probe how your API responds.</p>
+<div class="cta" style="justify-content:flex-start"><a class="btn primary" href="../docs.html#install">Install Pawse</a><a class="btn" href="../features.html">All features</a></div>
+</div></section>
+<article class="prose">
+<p>Many API tests come down to headers: does the endpoint reject a missing token, trust a spoofed <code>Origin</code>, or leak with a swapped role header? Pawse pauses the request and lets you edit any header before it’s sent — with sensitive values masked and an advanced mode for the ones Chrome normally manages.</p>
+<div class="shot" style="margin:24px 0"><div class="bar"><i></i><i></i><i></i></div><div class="body"><pre><span class="tok-mut"># POST /api/orders — headers</span>
+<span class="tok-rem">Authorization: Bearer admin-token</span>   <span class="tok-mut">(removed)</span>
+<span class="tok-add">X-Role: viewer</span>                   <span class="tok-mut">(added)</span>
+Origin: <span class="tok-rem">https://app.test</span> <span class="tok-mut">→</span> <span class="tok-add">https://evil.test</span></pre></div></div>
+<h2>How to do it with Pawse</h2>
+<ol><li><strong>Arm the tab and trigger the call.</strong> The request pauses in the side panel.</li><li><strong>Open the Headers tab.</strong> Edit, add or remove headers. Turn on advanced editing for Cookie, Origin, Referer and User-Agent.</li><li><strong>Forward it.</strong> Pawse sends your edited headers; it recomputes <code>Content-Length</code> for you.</li><li><strong>Automate it.</strong> Make it an auto-tamper rule to apply the same header change to every matching request.</li></ol>
+<h2>Good to know</h2>
+<h3>Can I edit Cookie and Origin?</h3><p>Yes, with advanced header editing on. Pawse enforces the locks in the service worker, not just the UI.</p><h3>Will a spoofed Origin get flagged?</h3><p>Yes — if the API reflects your edited Origin and allows it, Pawse raises a CORS finding.</p><h3>Can I apply a header change to every request?</h3><p>Yes — an auto-tamper rule does it automatically, with no pausing.</p>
+<div class="callout" style="margin-top:28px"><strong>Local only.</strong> Pawse runs entirely in your browser — no backend, no telemetry. <a href="../privacy.html">Read the privacy policy</a>.</div>
+<p style="margin-top:28px"><a class="btn primary lg" href="../docs.html#install">Get started with Pawse</a></p>
+</article>
+</main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a><a href="use-cases/mock-api-errors.html">Mock errors</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

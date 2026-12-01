@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://pawse.example.com/</loc><changefreq>monthly</changefreq></url>
+  <url><loc>https://pawse.example.com/features.html</loc><changefreq>monthly</changefreq></url>
+  <url><loc>https://pawse.example.com/docs.html</loc><changefreq>monthly</changefreq></url>
+  <url><loc>https://pawse.example.com/privacy.html</loc><changefreq>monthly</changefreq></url>
+  <url><loc>https://pawse.example.com/use-cases/test-broken-authorization.html</loc><changefreq>monthly</changefreq></url>
+  <url><loc>https://pawse.example.com/use-cases/edit-api-responses-in-chrome.html</loc><changefreq>monthly</changefreq></url>
+  <url><loc>https://pawse.example.com/use-cases/mock-api-errors.html</loc><changefreq>monthly</changefreq></url>
+  <url><loc>https://pawse.example.com/use-cases/modify-request-headers.html</loc><changefreq>monthly</changefreq></url>
+</urlset>

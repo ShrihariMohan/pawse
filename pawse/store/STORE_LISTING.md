@@ -7,7 +7,7 @@ Copy these into the Developer Dashboard. Edit the contact details before you sub
 **Name:** Pawse Interceptor
 
 **Summary (132 characters max):**
-Pause, edit, mock or auto-tamper API requests and responses, inspect JWTs, and spot security issues. Local only.
+Pause, edit, mock or auto-tamper API requests and responses, replay as another user to find IDOR/BOLA, inspect JWTs, and spot issues. Local only.
 
 **Description:**
 
@@ -19,6 +19,7 @@ Add a rule for your app origin and API origin, arm the tab, and use your app as 
 - Edit responses before your app sees them, or mock an API that doesn’t exist yet
 - Edit query parameters, and (optionally) Cookie, Origin and User-Agent
 - Get passive security findings: CORS, cookie flags, missing headers, leaked card numbers, stack traces
+- Replay any request as another user (auth profiles) to test for IDOR/BOLA
 - Auto-tamper rules that rewrite every matching request or response with no pausing
 - Decode, edit and re-sign JWTs; insert boundary-value and injection test snippets
 - Copy any request as a cURL or fetch command (credentials redacted)
@@ -66,7 +67,7 @@ Pawse Interceptor (“Pawse”) is a browser extension for manual testing of web
 
 **What Pawse accesses.** When you arm a tab, Pawse uses Chrome’s debugger to read and, at your instruction, change the HTTP requests that tab sends to the API origins in your rules. It can see request URLs, headers and bodies for those requests, and, when you ask it to pause responses, the responses to them.
 
-**What Pawse stores.** Your rules, settings and an API index (method, origin, path pattern, test counts, outcomes, response status codes and your notes) are saved in Chrome’s local extension storage on your device. Paused request bodies and headers are kept in memory only and discarded when you decide on the request or disarm. Up to 25 recent request snapshots, with credential headers and secret body fields redacted, are kept in memory-only session storage so you can create reports; they are cleared when Chrome restarts or when you select Clear. Security findings (endpoint, check name, and header or cookie names, never values) are saved locally until you clear them.
+**What Pawse stores.** Your rules, settings, auth profiles and an API index (method, origin, path pattern, test counts, outcomes, response status codes and your notes) are saved in Chrome’s local extension storage on your device. Paused request bodies and headers are kept in memory only and discarded when you decide on the request or disarm. Up to 25 recent request snapshots, with credential headers and secret body fields redacted, are kept in memory-only session storage so you can create reports; they are cleared when Chrome restarts or when you select Clear. Security findings (endpoint, check name, and header or cookie names, never values) are saved locally until you clear them.
 
 **Optional saved history.** Off by default. If you turn on Save request history in Settings, Pawse saves up to 500 request and response snapshots, including headers and bodies, in Chrome’s local extension storage on your device. Credential headers and secret fields are redacted before saving; other values in those bodies are saved as they were. Turning the setting off deletes the saved history, and Delete all Pawse data removes everything.
 
