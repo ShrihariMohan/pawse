@@ -1,6 +1,6 @@
 import os
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'site'))
-SITE = "https://pawse.example.com"  # replace with your domain before publishing
+SITE = "https://pawse.shrihari-uma-1999.workers.dev/"  # replace with your domain before publishing
 PAW = '<svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg>'
 
 def head(title, desc, path, extra_schema=""):
