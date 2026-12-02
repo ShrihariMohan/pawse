@@ -42,7 +42,8 @@ def head(title, desc, path, extra_schema=""):
 <nav class="nav-links">
 <a href="{base}features.html">Features</a>
 <a href="{base}docs.html">Docs</a>
-<a href="{base}index.html#use-cases">Use cases</a>
+<a href="{base}comparisons/index.html">Compare</a>
+<a href="{base}blog/index.html">Blog</a>
 <a href="{base}privacy.html">Privacy</a>
 <a class="btn primary" href="{base}docs.html#install">Install</a>
 </nav></div></header>
@@ -56,7 +57,8 @@ def foot(path):
 <p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
 <div class="foot-links">
 <a href="{base}features.html">Features</a><a href="{base}docs.html">Docs</a><a href="{base}privacy.html">Privacy</a>
-<a href="{base}use-cases/test-broken-authorization.html">Test IDOR</a><a href="{base}use-cases/mock-api-errors.html">Mock errors</a>
+<a href="{base}comparisons/index.html">Comparisons</a><a href="{base}blog/index.html">Blog</a>
+<a href="{base}use-cases/test-broken-authorization.html">Test IDOR</a>
 </div></div>
 <div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
 </footer>
@@ -125,6 +127,17 @@ Reports         → copied by you, redacted</pre></div></div>
 <a class="card" href="use-cases/mock-api-errors.html"><div class="ic">⚠️</div><h3>Mock API errors & slow responses</h3><p>Force 500s, timeouts and empty states without touching the backend.</p></a>
 <a class="card" href="use-cases/modify-request-headers.html"><div class="ic">🧩</div><h3>Modify request headers</h3><p>Edit Authorization, cookies, Origin and custom headers to probe your API.</p></a>
 </div></section>
+
+<div class="band"><div class="wrap">
+<h2 style="margin-top:0">How Pawse compares</h2>
+<p style="max-width:680px">We'd rather be honest than oversell. Pawse isn't a Burp Suite or a proxy, and it's not trying to be. These write-ups say plainly where the other tools win and where Pawse fits.</p>
+<div class="blog-grid" style="margin-top:20px">
+<a class="post-card" href="comparisons/pawse-vs-requestly.html"><span class="kicker">vs Requestly</span><h3>vs Requestly</h3><p>Rule-based dev modifier &amp; mocking vs interactive, security-aware testing.</p></a>
+<a class="post-card" href="comparisons/pawse-vs-burp-suite.html"><span class="kicker">vs Burp Suite</span><h3>vs Burp Suite</h3><p>A full security proxy vs a no-setup browser tool for lighter passes.</p></a>
+<a class="post-card" href="comparisons/pawse-vs-owasp-zap.html"><span class="kicker">vs OWASP ZAP</span><h3>vs OWASP ZAP</h3><p>Open-source scanner vs browser-only, zero-setup testing.</p></a>
+</div>
+<p style="margin-top:18px"><a class="btn" href="comparisons/index.html">All comparisons</a> <a class="btn" href="blog/index.html">Read the blog</a></p>
+</div></div>
 
 <section class="wrap" style="text-align:center;padding:48px 0">
 <h2>Ready to test your API?</h2>
@@ -352,14 +365,452 @@ usecase("modify-request-headers",
   "Modify request headers in Chrome with Pawse: edit Authorization, cookies, Origin, User-Agent and custom headers on a live request, or automate it with a rule, to probe your API. Local only.")
 print("use-cases done")
 
-# ---------- sitemap + robots ----------
-pages = ["", "features.html", "docs.html", "privacy.html",
-         "use-cases/test-broken-authorization.html", "use-cases/edit-api-responses-in-chrome.html",
-         "use-cases/mock-api-errors.html", "use-cases/modify-request-headers.html"]
+
+# ============================================================
+# Comparisons + blog (honest, SEO) — appended to the generator
+# ============================================================
+import json as _json
+
+def _crumbs(trail):
+    # trail: list of (label, rel_href_or_None, abs_path_or_None). Last item = current page.
+    parts = []
+    items = []
+    for i, (label, href, absp) in enumerate(trail):
+        parts.append(f'<a href="{href}">{label}</a>' if href else f'<span>{label}</span>')
+        items.append({"@type":"ListItem","position":i+1,"name":label,**({"item":SITE+absp} if absp else {})})
+    bc = {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":items}
+    return '<div class="wrap crumbs">' + ' › '.join(parts) + '</div>', f'<script type="application/ld+json">{_json.dumps(bc)}</script>'
+
+def _article_schema(headline, desc, path, date="2026-12-02"):
+    art = {"@context":"https://schema.org","@type":"Article","headline":headline,"description":desc,
+           "datePublished":date,"dateModified":date,"author":{"@type":"Organization","name":"Pawse"},
+           "publisher":{"@type":"Organization","name":"Pawse"},"mainEntityOfPage":SITE+"/"+path}
+    return f'<script type="application/ld+json">{_json.dumps(art)}</script>'
+
+def _faq_schema(faqs):
+    fq = {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":q,"acceptedAnswer":{"@type":"Answer","text":a}} for q,a in faqs]}
+    return f'<script type="application/ld+json">{_json.dumps(fq)}</script>'
+
+def _cmp_table(tool, rows):
+    head = f'<thead><tr><th>Dimension</th><th class="col-pawse">Pawse</th><th>{tool}</th></tr></thead>'
+    body = "".join(f'<tr><th>{d}</th><td class="col-pawse">{p}</td><td>{t}</td></tr>' for d,p,t in rows)
+    return f'<table class="cmp">{head}<tbody>{body}</tbody></table>'
+
+# Each comparison: dict with keys below.
+COMPARISONS = []
+def C(**k): COMPARISONS.append(k)
+
+C(slug="pawse-vs-requestly", tool="Requestly", cat="HTTP request interceptor & API mocking",
+  tool_url="https://requestly.com/",
+  title="Pawse vs Requestly — intercept & mock API requests in Chrome (honest comparison)",
+  desc="An honest Pawse vs Requestly comparison: Requestly is a mature, rule-based request modifier and mock tool with a team/cloud layer; Pawse is a local-only, interactive intercept-edit-and-security-test tool. When to pick each.",
+  intro="Requestly is one of the most popular browser tools for developers: it redirects URLs, modifies headers, mocks API responses, injects scripts and more, using rules that apply automatically. It has matured into a broader platform with a desktop app, team workspaces and a cloud/account layer. Pawse overlaps on interception and mocking, but comes at it differently — you arm a tab and pause individual requests to edit them by hand, and it adds a security layer (passive findings, replay-as for IDOR/BOLA, a JWT inspector) with a strict local-only, no-account promise.",
+  pick_pawse="You want to pause and edit one live request at a time, test for authorization bugs, and keep everything on your machine with no account.",
+  pick_tool="You want mature, always-on rules (redirects, header rules, mocks) across your team, a polished desktop app, and don't need the security-testing angle.",
+  rows=[
+    ("Model","Interactive: arm a tab, pause a request, edit, forward","Rule-based: define rules that apply automatically"),
+    ("Edit request body / headers / query","Yes, on a paused request","Yes, via rules"),
+    ("Edit / mock responses","Yes — pause the response, or mock with a rule","Yes — strong mocking, response rules"),
+    ("Security testing","Passive findings, replay-as (IDOR/BOLA), JWT inspector","Not a focus"),
+    ("Account / cloud","None — local only","Optional account; team/cloud features"),
+    ("Data handling","No backend, no telemetry, no account","Has cloud sync / account options"),
+    ("Scope","Your own dev/staging APIs in one armed tab","Broad dev workflow, many browsers/app"),
+    ("Price","Free","Free tier + paid plans"),
+  ],
+  tool_wins=["More mature and widely used, with years of polish and a large feature set.","Rule-based automation applies without arming a tab or pausing each request.","Desktop app and team/cloud collaboration.","Broader dev features (URL redirects, script injection, GraphQL rules)."],
+  pawse_wins=["Security testing built in: passive findings, IDOR/BOLA replay-as, JWT inspector.","Strict local-only: no account, no backend, no telemetry.","Interactive pause-and-edit of a single live request, with a per-request security report.","Nothing to sync or sign into."],
+  bottom="If your job is day-to-day development — redirecting URLs, faking headers, mocking endpoints across the team — Requestly is the more complete, more established tool. If your job is testing your own API's behaviour and security by hand, and you care about keeping request data on your machine, Pawse is the better fit. They're not mutually exclusive; plenty of teams would use Requestly for dev and Pawse for a focused security pass.",
+  faqs=[("Is Pawse a Requestly alternative?","For interactive request/response editing and mocking on your own APIs, yes. For Requestly's rule automation, team and cloud features, it isn't a replacement."),
+        ("Does Pawse have an account like Requestly?","No. Pawse has no account, backend or telemetry — everything stays in your Chrome profile."),
+        ("Can Pawse test for security bugs?","Yes — it runs passive checks on responses, flags possible IDOR/BOLA when you replay a request as another user, and includes a JWT inspector. Requestly doesn't focus on this.")])
+
+C(slug="pawse-vs-modheader", tool="ModHeader", cat="Request/response header modifier",
+  tool_url="https://modheader.com/",
+  title="Pawse vs ModHeader — header editing vs full request interception",
+  desc="Pawse vs ModHeader: ModHeader is a focused, reliable header modifier; Pawse edits the whole request and response, mocks, and adds security testing. Honest comparison of where each fits.",
+  intro="ModHeader does one thing well: add, modify or remove request and response headers, with profiles you can toggle. It's fast, reliable and hugely popular for exactly that. Pawse is a broader tool — headers are just one of the things it edits on a paused request, alongside the body, query string and the response, plus mocking and security checks.",
+  pick_pawse="You need to edit more than headers — bodies, query, responses — or you want to mock and security-test.",
+  pick_tool="You only need to set or override headers and want the simplest, most reliable tool for that.",
+  rows=[
+    ("Edit headers","Yes, on paused requests and responses","Yes — its core strength"),
+    ("Edit request body / query","Yes","No"),
+    ("Edit / mock responses","Yes","Response headers only; no body editing"),
+    ("Pause a live request","Yes","No — rules apply passively"),
+    ("Security testing","Passive findings, replay-as, JWT","No"),
+    ("Simplicity","A fuller tool with a learning curve","Very simple and focused"),
+    ("Price","Free","Free tier + paid"),
+  ],
+  tool_wins=["Dead simple and extremely reliable for header work.","Header profiles you can flip instantly.","Lower overhead — no arming a tab, no debugger bar.","Well established with a big user base."],
+  pawse_wins=["Edits the whole request and response, not just headers.","Mocks, auto-tamper rules, and security findings.","Replay a request as another identity to test IDOR/BOLA.","JWT inspector and boundary-value snippets."],
+  bottom="If all you ever do is change headers, ModHeader is the right tool — it's simpler and purpose-built. Reach for Pawse when you need to edit bodies and responses, mock endpoints, or test authorization. Many people keep both: ModHeader for quick header flips, Pawse for a full intercept-and-test session.",
+  faqs=[("Can Pawse replace ModHeader?","It can edit headers too, but ModHeader is simpler if headers are all you need. Pawse makes more sense when you also edit bodies/responses or test security."),
+        ("Does Pawse edit response headers?","Yes, and the response body and status as well, which ModHeader doesn't do."),
+        ("Which is lighter-weight?","ModHeader. Pawse uses Chrome's debugger to pause requests, so Chrome shows a debugging bar while a tab is armed.")])
+
+C(slug="pawse-vs-burp-suite", tool="Burp Suite", cat="Professional web/API security proxy",
+  tool_url="https://portswigger.net/burp",
+  title="Pawse vs Burp Suite — lightweight browser testing vs a full security proxy",
+  desc="Honest Pawse vs Burp Suite comparison. Burp is the professional standard for web/API security with a proxy, scanner and huge plugin ecosystem; Pawse is a no-setup, browser-only, local tool for lighter testing. When to use each.",
+  intro="Burp Suite is the industry-standard platform for web and API security testing. It runs as an intercepting proxy with a CA certificate, and its Professional edition adds an automated scanner, Intruder for fuzzing, and a large ecosystem of extensions (including Autorize and Auth Analyzer for authorization testing). Pawse is not trying to replace Burp — it's a browser extension that does a focused slice of the same work with zero setup, no proxy or certificate, and nothing leaving your machine.",
+  pick_pawse="You want a quick, no-setup pass on your own app's API in the browser, with no proxy or certificate, and no data leaving your machine.",
+  pick_tool="You do professional security work and need an active scanner, fuzzing (Intruder), full proxy capture and a plugin ecosystem.",
+  rows=[
+    ("Setup","Install extension, arm a tab","Install app, configure proxy + CA certificate"),
+    ("Captures","Browser requests in the armed tab","All HTTP(S) traffic through the proxy, incl. non-browser"),
+    ("Intercept & edit","Yes","Yes"),
+    ("Automated scanning","No","Yes (Professional)"),
+    ("Fuzzing / Intruder","Manual snippets & auto-tamper","Yes (Intruder)"),
+    ("Authorization / IDOR testing","Replay-as auth profiles + finding","Autorize / Auth Analyzer extensions (more automated)"),
+    ("Repeater","Yes (in-browser)","Yes (the original)"),
+    ("Price","Free","Community free; Professional is paid"),
+    ("Data","Local only","Local, but a heavier footprint"),
+  ],
+  tool_wins=["Automated vulnerability scanner (Professional).","Intruder for powerful fuzzing and brute-forcing.","Proxy captures everything, including native apps and non-browser clients.","Autorize/Auth Analyzer automate the dual-identity IDOR test more fully than a manual replay.","Massive extension ecosystem and professional support."],
+  pawse_wins=["Zero setup — no proxy, no CA certificate.","Runs in the page, so requests carry real cookies/CORS automatically.","Local only with no account; nothing to configure or trust.","A gentle on-ramp for developers who find Burp heavy.","Free, with a dev-QA friendly UI."],
+  bottom="For serious, thorough security assessments, Burp Suite is the right tool and Pawse doesn't compete with its scanner, Intruder or proxy reach. Pawse's niche is the opposite end: a developer or QA engineer who wants to catch authorization mistakes, bad CORS, leaky responses and token issues on their own app without standing up a proxy. Use Pawse for the quick, local pass; use Burp when you need depth.",
+  faqs=[("Is Pawse a Burp Suite alternative?","Only for lightweight, browser-based testing. Burp's scanner, Intruder and proxy reach are far beyond Pawse's scope."),
+        ("Do I need a proxy or certificate for Pawse?","No. Pawse uses Chrome's debugger in one armed tab — there's no proxy or CA certificate to install."),
+        ("Can Pawse find IDOR like Burp + Autorize?","It can replay a request as another identity and flag a forbidden one that still gets a 2xx. Autorize automates this across every request more thoroughly.")])
+
+C(slug="pawse-vs-owasp-zap", tool="OWASP ZAP", cat="Open-source security proxy & scanner",
+  tool_url="https://www.zaproxy.org/",
+  title="Pawse vs OWASP ZAP — open-source proxy/scanner vs browser-only testing",
+  desc="Pawse vs OWASP ZAP, honestly. ZAP is a free, open-source intercepting proxy with active and passive scanning; Pawse is a zero-setup browser extension for lighter, local API testing. Where each fits.",
+  intro="OWASP ZAP is a free, open-source web security scanner — effectively the community alternative to Burp. It runs as an intercepting proxy with passive and active scanners, a spider, fuzzer and scripting. Like Burp, it needs a proxy and certificate setup and can capture all traffic. Pawse covers a narrow slice of this in the browser with no setup and a local-only promise.",
+  pick_pawse="You want a fast, local, no-setup check on your own API without running a proxy or scanner.",
+  pick_tool="You want free, open-source active and passive scanning, spidering and fuzzing, and can set up a proxy.",
+  rows=[
+    ("Cost / licence","Free","Free & open-source"),
+    ("Setup","Browser extension, arm a tab","Proxy + CA certificate, desktop app"),
+    ("Active scanning","No","Yes"),
+    ("Passive checks","Yes (CORS, cookies, headers, leaks)","Yes (broader)"),
+    ("Spider / crawl","No","Yes"),
+    ("Fuzzing","Manual snippets & auto-tamper","Yes"),
+    ("Captures non-browser traffic","No","Yes"),
+    ("Data","Local only","Local"),
+  ],
+  tool_wins=["Active scanner and spider that Pawse has no equivalent for.","Captures all traffic via the proxy, not just one tab.","Mature, open-source, extensible with scripts and add-ons.","Broader passive-scan ruleset."],
+  pawse_wins=["No proxy or certificate setup at all.","Runs in the real page with real cookies/CORS.","Focused, developer-friendly UI for interactive editing.","Local-only with no account; quick to try."],
+  bottom="ZAP is the better choice when you want real scanning for free and are willing to run a proxy. Pawse is for the moments you don't want to — a quick, hands-on look at your own API's requests, responses and authorization in the browser. If you already run ZAP, Pawse is a lightweight companion for interactive spot-checks.",
+  faqs=[("Is Pawse like a browser-based ZAP?","It shares the passive-check idea, but ZAP also actively scans and spiders. Pawse is interactive and browser-only."),
+        ("Is Pawse open-source?","Pawse runs locally and collects nothing; check the project for its current licensing. ZAP is fully open-source under the OWASP project."),
+        ("Can I use both?","Yes — ZAP for scanning, Pawse for quick interactive edits and authorization replays in the browser.")])
+
+C(slug="pawse-vs-owasp-penetration-testing-kit", tool="OWASP Penetration Testing Kit", cat="Browser pentest extension",
+  tool_url="https://pentestkit.co.uk/",
+  title="Pawse vs OWASP Penetration Testing Kit — two browser security extensions compared",
+  desc="Pawse vs the OWASP Penetration Testing Kit extension, honestly. Both run in the browser for security testing; the Pentest Kit is a broad recon toolkit, Pawse is a focused intercept-edit-replay loop with a local-only promise.",
+  intro="The OWASP Penetration Testing Kit (by pentestkit.co.uk) is the browser extension closest to Pawse in intent. It packs a lot into the browser: a request editor, JWT decoding, Swagger/OpenAPI awareness, technology and recon information, and more — aimed at penetration testers. Pawse is narrower and more opinionated: a clean intercept → edit → mock → replay → findings loop, built as much for developers and QA as for security folks, with a strict local-only stance.",
+  pick_pawse="You want a focused, developer-friendly intercept-and-test workflow with built-in IDOR replay and a local-only promise.",
+  pick_tool="You want a broad pentester toolkit in the browser — recon, tech fingerprinting, and many utilities in one place.",
+  rows=[
+    ("Focus","Intercept, edit, mock, replay, findings","Broad pentest/recon toolkit"),
+    ("Request editor","Yes, interactive pause-and-edit","Yes"),
+    ("JWT tooling","Decode, edit, re-sign, apply back","JWT decoding"),
+    ("OpenAPI / Swagger","Import for index coverage","Awareness / parsing"),
+    ("IDOR/BOLA replay-as","Yes, with a finding","Varies"),
+    ("Passive security findings","Yes (CORS, cookies, headers, leaks)","Recon-oriented"),
+    ("Audience","Developers, QA and security","Penetration testers"),
+    ("Data","Local only, no account","Check the tool's own policy"),
+  ],
+  tool_wins=["Broader toolkit — recon, fingerprinting and more utilities.","Established in the pentesting community.","More general-purpose for offensive testing."],
+  pawse_wins=["A tighter, more guided intercept-edit-replay-findings loop.","Dev/QA-friendly UI, not just a pentester tool.","Built-in replay-as-profile IDOR/BOLA test with a clear finding.","Explicit local-only, no-collection promise and a clean reporting flow (Jira/Markdown/Slack/HAR)."],
+  bottom="If you want a Swiss-army pentest kit in the browser, the OWASP Penetration Testing Kit gives you more breadth. If you want a focused, well-signposted workflow for pausing, editing and replaying your own API's requests — and nice reports to file — Pawse is the more streamlined choice. They overlap, but they're built for slightly different people.",
+  faqs=[("Which is more beginner-friendly?","Pawse is more guided and dev/QA-oriented; the Pentest Kit assumes more security background and offers more breadth."),
+        ("Do both decode JWTs?","Yes. Pawse also lets you edit, re-sign (HS*) and apply the token back to the request."),
+        ("Is either one local-only?","Pawse is explicitly local-only with no account. Check the Pentest Kit's own documentation for its data handling.")])
+
+C(slug="pawse-vs-mitmproxy", tool="mitmproxy", cat="Interactive CLI/Python proxy",
+  tool_url="https://mitmproxy.org/",
+  title="Pawse vs mitmproxy — scriptable CLI proxy vs a no-setup browser tool",
+  desc="Pawse vs mitmproxy, honestly. mitmproxy is a powerful, scriptable, free proxy for the terminal; Pawse is a zero-setup browser extension. When each one is the right tool.",
+  intro="mitmproxy is a free, open-source interactive HTTPS proxy you drive from the terminal (or its web UI, mitmweb), with a full Python scripting API for rewriting traffic programmatically. It's a favourite for automation and for capturing traffic from any client, not just browsers. Pawse trades that power for simplicity: no proxy, no certificate, no scripting — just arm a tab and work in a side panel.",
+  pick_pawse="You want to click, not script, and you only need your own browser's API traffic.",
+  pick_tool="You want to script traffic rewriting, capture non-browser clients, or automate in CI.",
+  rows=[
+    ("Interface","Browser side panel","Terminal (mitmproxy) or web UI (mitmweb)"),
+    ("Setup","Install extension, arm a tab","Install, configure proxy + certificate"),
+    ("Scripting / automation","No (rules & auto-tamper only)","Full Python API"),
+    ("Captures non-browser traffic","No","Yes"),
+    ("Security findings","Yes, built-in","Build your own with scripts"),
+    ("IDOR replay-as","Yes, built-in","Scriptable"),
+    ("Learning curve","Low","Higher"),
+    ("Cost","Free","Free & open-source"),
+  ],
+  tool_wins=["Full Python scripting for programmatic rewriting and automation.","Captures any client's traffic, not just the browser.","Great for CI and repeatable automated flows.","Open-source and highly extensible."],
+  pawse_wins=["No proxy or certificate — nothing to configure.","Point-and-click UI with built-in security findings and IDOR replay.","Runs in the page with real cookies/CORS.","Much lower learning curve for a quick manual test."],
+  bottom="mitmproxy wins whenever you want to script or automate traffic manipulation, or capture something that isn't a browser. Pawse wins when you just want to pause a request in your app and poke at it by hand, with security checks already wired up. Different tools for different moods — automation versus a quick manual session.",
+  faqs=[("Can Pawse script traffic like mitmproxy?","No. Pawse offers rules and auto-tamper for repeatable edits, but not a full scripting API. For programmatic control, use mitmproxy."),
+        ("Do I need to configure a proxy for Pawse?","No — it uses Chrome's debugger in one armed tab."),
+        ("Which captures mobile or server traffic?","mitmproxy. Pawse only sees the browser tab you arm.")])
+
+C(slug="pawse-vs-fiddler", tool="Fiddler", cat="HTTP(S) debugging proxy",
+  tool_url="https://www.telerik.com/fiddler",
+  title="Pawse vs Fiddler — classic debugging proxy vs a browser extension",
+  desc="Pawse vs Fiddler, honestly. Fiddler is a long-standing HTTP(S) debugging proxy for inspecting and replaying traffic; Pawse is a no-setup, browser-only, security-aware tool. When to use each.",
+  intro="Fiddler is a long-established HTTP(S) debugging proxy (Fiddler Classic on Windows, and the cross-platform Fiddler Everywhere) for capturing, inspecting, editing and replaying traffic across your whole machine. It's a staple for web debugging. Pawse covers a slimmer slice — browser-tab traffic only — but with no proxy setup and built-in security testing.",
+  pick_pawse="You only need your browser's API traffic and want zero setup plus security checks.",
+  pick_tool="You need to capture and debug traffic across apps on your machine, not just the browser.",
+  rows=[
+    ("Scope","One armed browser tab","All system HTTP(S) traffic"),
+    ("Setup","Install extension","Install app, configure proxy/certificate"),
+    ("Platforms","Chrome (any OS)","Windows (Classic); cross-platform (Everywhere)"),
+    ("Edit & replay","Yes","Yes"),
+    ("Security findings","Built-in","Not a focus"),
+    ("IDOR replay-as","Built-in","Manual"),
+    ("Account","None","Everywhere has account/cloud options"),
+    ("Cost","Free","Free tier + paid (Everywhere)"),
+  ],
+  tool_wins=["Captures traffic from any application, not just the browser.","Decades of debugging features and session tooling.","Deep inspection and composer for crafting requests.","Cross-platform via Fiddler Everywhere."],
+  pawse_wins=["No proxy or certificate to set up.","Security checks and IDOR replay built in.","Local-only, no account.","Runs in the page with real cookies/CORS."],
+  bottom="Fiddler is the better general-purpose debugging proxy, especially when you need to see traffic beyond the browser. Pawse is the quicker choice for a browser-only, security-minded look at your own API — no proxy, no certificate, nothing to sign into.",
+  faqs=[("Is Pawse a Fiddler alternative?","For browser API traffic with a security slant, yes. For whole-machine capture and Fiddler's debugging depth, no."),
+        ("Does Pawse need admin/proxy setup?","No. Fiddler installs a system proxy and certificate; Pawse uses Chrome's debugger in one tab."),
+        ("Which handles non-browser apps?","Fiddler. Pawse is browser-only.")])
+
+C(slug="pawse-vs-charles-proxy", tool="Charles Proxy", cat="HTTP debugging proxy (desktop)",
+  tool_url="https://www.charlesproxy.com/",
+  title="Pawse vs Charles Proxy — desktop proxy vs a browser extension",
+  desc="Pawse vs Charles Proxy, honestly. Charles is a well-loved desktop HTTP proxy for inspecting and rewriting traffic (incl. mobile); Pawse is a no-setup browser extension with security testing. Where each fits.",
+  intro="Charles is a popular desktop HTTP proxy, especially loved for debugging mobile app traffic via its proxy and SSL options. It inspects, throttles, rewrites and replays traffic across your machine and devices. Pawse does a narrower, browser-only job, but without the proxy and certificate setup, and with security testing built in.",
+  pick_pawse="Your target is a web app's API in the browser and you want zero setup plus security checks.",
+  pick_tool="You need to debug mobile or desktop app traffic, or want Charles's throttling and rewrite tooling across devices.",
+  rows=[
+    ("Scope","One armed browser tab","System + mobile device traffic"),
+    ("Setup","Install extension","Install app, proxy + SSL certificates"),
+    ("Mobile debugging","No","Yes (its strength)"),
+    ("Throttling / bandwidth sim","Latency injection on rules","Yes, detailed"),
+    ("Edit & replay","Yes","Yes (rewrite, repeat)"),
+    ("Security findings","Built-in","Not a focus"),
+    ("Cost","Free","Paid (trial available)"),
+  ],
+  tool_wins=["Excellent for mobile app traffic debugging.","Detailed throttling and rewrite rules across devices.","Mature desktop tooling and session management.","Sees traffic beyond the browser."],
+  pawse_wins=["No proxy or certificates to install.","Free, with security checks and IDOR replay built in.","Local-only, no account.","Runs in the real page with its cookies/CORS."],
+  bottom="If you debug mobile or cross-device traffic, Charles is worth its price and Pawse can't help there. For a browser-based, security-aware test of your own API with no setup, Pawse is the lighter option. Teams often own Charles for mobile and reach for a browser tool for quick web checks.",
+  faqs=[("Can Pawse debug mobile apps?","No — Pawse is browser-only. Charles is the better choice for mobile traffic."),
+        ("Does Pawse simulate slow networks?","It can inject latency per rule when mocking or tampering, but Charles has far more detailed throttling."),
+        ("Is Pawse free?","Yes. Charles is paid with a trial.")])
+
+C(slug="pawse-vs-proxyman", tool="Proxyman", cat="Modern macOS/iOS debugging proxy",
+  tool_url="https://proxyman.com/",
+  title="Pawse vs Proxyman — modern desktop proxy vs a browser extension",
+  desc="Pawse vs Proxyman, honestly. Proxyman is a modern, native debugging proxy (macOS/iOS, now cross-platform) often pitched as a Burp/Charles alternative; Pawse is a zero-setup, browser-only, security-aware tool.",
+  intro="Proxyman is a modern, native HTTP debugging proxy — polished on macOS and iOS and now broader — frequently recommended as a friendlier Charles or a lighter Burp for inspecting and rewriting traffic, including mobile. Pawse isn't a proxy at all; it's a browser extension that pauses and edits requests in one tab, with security testing included and nothing to configure.",
+  pick_pawse="Your target is browser API traffic and you want zero setup plus built-in security checks.",
+  pick_tool="You need native desktop/mobile traffic capture with a polished proxy and rewrite tooling.",
+  rows=[
+    ("Scope","One armed browser tab","System + mobile traffic"),
+    ("Setup","Install extension","Install app, proxy + certificate"),
+    ("Mobile debugging","No","Yes"),
+    ("Rewrite / map / breakpoints","Rules, auto-tamper, pause-and-edit","Yes, rich tooling"),
+    ("Security findings","Built-in","Not a focus"),
+    ("IDOR replay-as","Built-in","Manual"),
+    ("Cost","Free","Free tier + paid"),
+  ],
+  tool_wins=["Native, polished desktop UX with powerful rewrite/breakpoint tools.","Captures mobile and non-browser traffic.","Great general-purpose debugging proxy.","Scales to heavier inspection work."],
+  pawse_wins=["No proxy or certificate setup.","Security checks and IDOR/BOLA replay built in.","Local-only, no account.","Runs in the page with real cookies/CORS."],
+  bottom="Proxyman is the stronger general debugging proxy, particularly on macOS and for mobile. Pawse is the quicker, security-minded choice for browser-only API work with no setup. If you already run Proxyman, Pawse complements it for fast in-browser authorization and response checks.",
+  faqs=[("Is Pawse a Proxyman alternative?","For browser API testing with a security angle, yes. For native/mobile capture and Proxyman's rewrite tooling, no."),
+        ("Do I need a certificate for Pawse?","No. Proxyman installs a proxy and certificate; Pawse uses Chrome's debugger in one tab."),
+        ("Which is better for mobile?","Proxyman. Pawse is browser-only.")])
+
+C(slug="pawse-vs-postman", tool="Postman", cat="API client (build & send requests)",
+  tool_url="https://www.postman.com/",
+  title="Pawse vs Postman — sending requests vs intercepting them",
+  desc="Pawse vs Postman, honestly — they solve different problems. Postman builds and sends API requests from scratch; Pawse intercepts and edits the requests your real app already sends, and tests their security.",
+  intro="Postman is an API client: you build requests from scratch, organise them in collections, write tests and share them with your team. It's where you design and exercise an API deliberately. Pawse works on the other side — it intercepts the requests your real front-end already makes, so you test the app's actual behaviour, and it adds security checks. They're complementary more than competing.",
+  pick_pawse="You want to test the requests your real app sends — as the app, with its cookies and context — and check their security.",
+  pick_tool="You want to design, organise, document and share API requests, write tests, and run collections.",
+  rows=[
+    ("Core job","Intercept & edit the app's real requests","Build & send requests you craft"),
+    ("Runs as the app (cookies/CORS)","Yes","No — a separate client"),
+    ("Collections / docs / sharing","No","Yes, its strength"),
+    ("Automated test scripts","No","Yes"),
+    ("Mocking","Yes, in the browser","Yes (mock servers)"),
+    ("Security findings / IDOR replay","Yes","Not a focus"),
+    ("Account / cloud","None","Account & cloud workspace"),
+    ("Price","Free","Free tier + paid"),
+  ],
+  tool_wins=["Purpose-built for designing, organising and documenting APIs.","Collections, environments, test scripts and team sharing.","Runs a request independent of any app.","Mature ecosystem and collaboration."],
+  pawse_wins=["Tests the requests your real app actually sends, in context.","Edits a live request mid-flight and sees the app's reaction.","Security checks and IDOR/BOLA replay built in.","Local-only, no account."],
+  bottom="This isn't really either/or: Postman is for building and sharing API requests; Pawse is for intercepting and security-testing the ones your app sends for real. Use Postman to design and document, and Pawse to verify how the live app behaves and whether its API leaks or mis-authorises. Many developers use both.",
+  faqs=[("Is Pawse a Postman alternative?","Not directly — Postman builds requests; Pawse intercepts the ones your app already makes. They solve different problems."),
+        ("Can Pawse send a request from scratch?","Its Repeater can edit and resend a captured request, but Pawse isn't an API client like Postman."),
+        ("Which tests security?","Pawse — passive findings and IDOR/BOLA replay. Postman focuses on building and testing API calls, not security assessment.")])
+
+def comparison_page(c):
+    trail = [("Home","../index.html","/index.html"),("Comparisons","index.html","/comparisons/index.html"),(f"vs {c['tool']}",None,None)]
+    crumbs_html, crumbs_schema = _crumbs(trail)
+    rows = _cmp_table(c["tool"], c["rows"])
+    tw = "".join(f"<li>{x}</li>" for x in c["tool_wins"])
+    pw = "".join(f"<li>{x}</li>" for x in c["pawse_wins"])
+    faqs_html = "".join(f"<h3>{q}</h3><p>{a}</p>" for q,a in c["faqs"])
+    body = f'''{crumbs_html}
+<section class="hero" style="padding:28px 0 8px;text-align:left"><div class="wrap">
+<span class="tag">Comparison · honest, not sales</span>
+<h1 style="max-width:820px">Pawse vs {c['tool']}</h1>
+<p class="lead" style="margin-left:0">{c['tool']} — {c['cat']}. Here's where it's stronger, where Pawse is, and which to pick.</p>
+</div></section>
+<article class="prose">
+<p>{c['intro']}</p>
+<div class="verdict">
+<div class="vrow"><b>Pick Pawse if…</b><span>{c['pick_pawse']}</span></div>
+<div class="vrow"><b>Pick {c['tool']} if…</b><span>{c['pick_tool']}</span></div>
+</div>
+<h2>Feature comparison</h2>
+{rows}
+<div class="cols-2">
+<div class="box lose"><h3>Where {c['tool']} is stronger</h3><ul>{tw}</ul></div>
+<div class="box win"><h3>Where Pawse is stronger</h3><ul>{pw}</ul></div>
+</div>
+<h2>Which should you use?</h2>
+<p>{c['bottom']}</p>
+<h2>FAQ</h2>
+{faqs_html}
+<p class="tool-note">{c['tool']} is a trademark of its respective owner. Pawse is an independent project and isn't affiliated with or endorsed by {c['tool']}. This comparison reflects general, public capabilities at the time of writing; features change, so check each tool's site (<a href="{c['tool_url']}" rel="nofollow noopener" target="_blank">{c['tool_url']}</a>) for the latest.</p>
+<p style="margin-top:24px"><a class="btn primary lg" href="../docs.html#install">Try Pawse</a> <a class="btn lg" href="index.html">See all comparisons</a></p>
+</article>'''
+    schema = _article_schema(f"Pawse vs {c['tool']}", c["desc"], f"comparisons/{c['slug']}.html") + _faq_schema(c["faqs"]) + crumbs_schema
+    write(f"comparisons/{c['slug']}.html", body, c["title"], c["desc"], schema)
+
+def build_comparisons():
+    cards = "".join(
+        f'<a class="post-card" href="{c["slug"]}.html"><span class="kicker">vs {c["tool"]}</span><h3>Pawse vs {c["tool"]}</h3><p>{c["cat"]}.</p></a>'
+        for c in COMPARISONS)
+    body = f'''<div class="wrap crumbs"><a href="../index.html">Home</a> › <span>Comparisons</span></div>
+<section class="hero" style="padding:28px 0 8px;text-align:left"><div class="wrap">
+<h1>How Pawse compares</h1>
+<p class="lead" style="margin-left:0">Honest, no-spin comparisons with the other tools people use to intercept, edit, mock and security-test API traffic. Each page says plainly where the other tool wins.</p>
+</div></section>
+<section class="wrap"><div class="blog-grid">{cards}</div>
+<p class="tool-note">All names are trademarks of their respective owners. Pawse is an independent project, not affiliated with any of them. Comparisons reflect general public capabilities at the time of writing.</p></section>'''
+    write("comparisons/index.html", body, "Pawse comparisons — vs Requestly, Burp Suite, ZAP, mitmproxy & more",
+          "Honest comparisons of Pawse with Requestly, ModHeader, Burp Suite, OWASP ZAP, mitmproxy, Fiddler, Charles, Proxyman, Postman and the OWASP Penetration Testing Kit. Where each tool wins.")
+    for c in COMPARISONS:
+        comparison_page(c)
+    print(f"comparisons done ({len(COMPARISONS)})")
+
+
+# ---------- Blog ----------
+BLOG = []
+def B(**k): BLOG.append(k)
+
+B(slug="best-chrome-extensions-to-intercept-http-requests",
+  title="Best Chrome extensions to intercept and modify HTTP requests (2026)",
+  desc="A practical, honest roundup of Chrome extensions for intercepting, modifying and mocking HTTP requests in 2026 — Requestly, ModHeader, Pawse and others — with what each is actually good at.",
+  kicker="Roundup", date="2026-12-02",
+  intro="If you build or test web apps, you eventually need to change a request or response without changing the code. Browser extensions make that quick. Here are the ones worth knowing, and — honestly — what each is best at. We include our own tool, Pawse, and try to be fair about where the others beat it.",
+  sections=[
+    ("Requestly — the all-rounder","<a href='https://requestly.com/' rel='nofollow noopener' target='_blank'>Requestly</a> is the most full-featured: rule-based URL redirects, header modification, API mocking, script injection and more, with a desktop app and team/cloud features. If you want always-on rules across a team, start here. The trade-offs are that it's rule-based rather than interactive, and it has an optional account/cloud layer.","pawse-vs-requestly.html"),
+    ("ModHeader — headers, done simply","<a href='https://modheader.com/' rel='nofollow noopener' target='_blank'>ModHeader</a> does one thing — add, change or remove request/response headers — and does it reliably with toggleable profiles. If headers are all you need, nothing is simpler.","pawse-vs-modheader.html"),
+    ("Pawse — interactive editing + security checks","Pawse (ours) pauses a live request so you can edit the body, query, headers or the response by hand, mock it, or replay it as another user to test for IDOR/BOLA — plus passive security checks. It's local-only with no account. It's heavier than ModHeader and less rule-automated than Requestly; it shines for interactive, security-minded testing of your own API.",None),
+    ("Others worth a look","There are smaller players for mocking and interception (for example Mockery and various 'HTTP interceptor' extensions). They're fine for narrow jobs; evaluate them against the two leaders above.",None),
+  ],
+  closing="There's no single winner — it depends on the job. Rules across a team: Requestly. Quick header flips: ModHeader. Interactive editing with security testing on your own API, kept local: Pawse. Many developers keep more than one installed.",
+  faqs=[("What's the difference between rule-based and interactive interception?","Rule-based tools (like Requestly) apply changes automatically whenever a request matches. Interactive tools (like Pawse) pause a specific live request so you can edit it by hand before it's sent."),
+        ("Can these extensions see HTTPS traffic?","Yes — they operate inside the browser, so they work with HTTPS pages without a proxy or certificate."),
+        ("Are any of them local-only?","Pawse is explicitly local-only with no account or backend. Others may offer cloud/account features — check each tool's policy.")])
+
+B(slug="lightweight-burp-suite-alternatives-for-api-testing",
+  title="Lightweight Burp Suite alternatives for API security testing",
+  desc="Honest look at lighter alternatives to Burp Suite for API security testing — OWASP ZAP, mitmproxy, Proxyman and browser-based tools like Pawse — and when a full proxy is still worth it.",
+  kicker="Guide", date="2026-12-02",
+  intro="Burp Suite is the professional standard for web and API security, but it's heavyweight: a proxy, a certificate, and a lot of tool. Sometimes you want something lighter for a quick pass. Here are honest alternatives, from free proxies to browser extensions — including when you should just use Burp.",
+  sections=[
+    ("OWASP ZAP — free and open-source","<a href='https://www.zaproxy.org/' rel='nofollow noopener' target='_blank'>OWASP ZAP</a> is the closest free alternative to Burp: an intercepting proxy with passive and active scanning, spidering and fuzzing. If you want real scanning without a licence, it's the answer. It still needs a proxy and certificate setup.","pawse-vs-owasp-zap.html"),
+    ("mitmproxy — scriptable and automatable","<a href='https://mitmproxy.org/' rel='nofollow noopener' target='_blank'>mitmproxy</a> is a free, scriptable proxy driven from the terminal. Great when you want to automate traffic rewriting or capture non-browser clients. Higher learning curve.","pawse-vs-mitmproxy.html"),
+    ("Proxyman — a friendlier proxy","<a href='https://proxyman.com/' rel='nofollow noopener' target='_blank'>Proxyman</a> is a polished native proxy often pitched as a lighter Burp/Charles, strong on macOS and mobile. Still a proxy with a certificate, but a nicer UX.","pawse-vs-proxyman.html"),
+    ("Pawse — no proxy at all","If your target is a web app's API and you don't want to set up a proxy, Pawse (ours) runs in the browser: pause and edit requests and responses, mock, and replay as another user to test IDOR/BOLA, with passive security checks. It's local-only. It has no scanner or fuzzer, so it's a complement to the tools above, not a replacement for Burp's depth.",None),
+  ],
+  closing="For thorough assessments, Burp or ZAP earn their weight. For a quick, local, no-setup look — especially at authorization and response hygiene — a browser tool like Pawse gets you moving in a minute. Pick by depth: deep audit versus fast spot-check.",
+  faqs=[("Is there a free Burp Suite alternative?","OWASP ZAP is free and open-source with active and passive scanning. mitmproxy is free and scriptable. Browser tools like Pawse are free but narrower."),
+        ("Do I always need a proxy for API security testing?","No. A proxy captures everything (including non-browser clients) but needs setup. For browser-only testing, an extension like Pawse avoids the proxy and certificate entirely."),
+        ("What can't a browser tool do that Burp can?","Automated scanning, powerful fuzzing (Intruder), and capturing traffic from non-browser clients. Use Burp or ZAP for those.")])
+
+B(slug="what-is-idor-bola-and-how-to-test-it",
+  title="What is IDOR / BOLA, and how to test for it in the browser",
+  desc="A plain-English explainer of IDOR / Broken Object-Level Authorization (BOLA) — the top API security risk — and practical ways to test for it, including in the browser with Pawse.",
+  kicker="Explainer", date="2026-12-02",
+  intro="IDOR — Insecure Direct Object Reference, known in API security as BOLA (Broken Object-Level Authorization) — is consistently ranked the number-one API risk. It's also one of the easiest classes of bug to test for. Here's what it is and how to check your own app, by hand and with tools.",
+  sections=[
+    ("What IDOR / BOLA actually is","An endpoint returns an object by id — <code>GET /api/orders/42</code> — but never checks whether the caller is allowed to see object 42. Change the id, or send the request as a different user, and you get back someone else's data. The fix is server-side authorization on every object access; the test is to try reaching one user's data as another.",None),
+    ("How to test it by hand","Capture a request that fetches a resource you own. Then either (a) remove the <code>Authorization</code> header or cookie and resend — if you still get a 2xx, that's a red flag — or (b) resend the exact request with a second, lower-privilege user's token. If the second user gets the first user's data, you've found BOLA.",None),
+    ("Testing it in the browser with Pawse","Pawse (ours) makes this a couple of clicks: save each identity as an auth profile, capture the request, and use the Repeater to replay it as another profile. Mark a profile as one that <em>should</em> be denied, and Pawse raises a high finding if it still gets a 2xx. Because the replay runs in your armed tab, it carries real cookies and CORS. See <a href='../use-cases/test-broken-authorization.html'>testing broken authorization</a>.","../comparisons/pawse-vs-burp-suite.html"),
+    ("Doing it at scale","For large apps and professional work, Burp Suite with the Autorize or Auth Analyzer extensions automates the dual-identity comparison across every request — more thorough than a manual, per-request replay. Browser tools are for quick, targeted checks.",None),
+  ],
+  closing="BOLA is common because it's an easy mistake and an easy thing to forget to test. Whether you use a browser tool for a quick pass or Burp for a full sweep, the core method is the same: try to reach one user's objects as another, and make sure the server says no.",
+  faqs=[("Is IDOR the same as BOLA?","Practically, yes. BOLA (Broken Object-Level Authorization) is the API-specific name; IDOR is the older, broader term for the same class of bug."),
+        ("How do I test IDOR without a second account?","Removing the token or cookie and still getting a 2xx is a strong signal. A second account makes the test conclusive."),
+        ("Can I test IDOR in the browser?","Yes. A tool like Pawse can replay a captured request as another identity and flag a forbidden one that still succeeds. For exhaustive coverage, Burp + Autorize automates it further.")])
+
+B(slug="how-to-mock-api-responses-without-a-mock-server",
+  title="How to mock API responses without a mock server",
+  desc="Three ways to mock API responses without standing up a mock server — browser extensions, interception rules and editing live responses — with honest pros and cons.",
+  kicker="How-to", date="2026-12-02",
+  intro="You need your front-end to see a 500, an empty list or a slow response, but writing and hosting a mock server is overkill. You don't need one. Here are lighter ways to fake API responses, right where the request happens.",
+  sections=[
+    ("Option 1: Mock in the browser with a rule","A browser tool can answer a matching request itself, so the real API is never called. Set a status, body and optional delay and you've simulated an error or empty state. <a href='https://requestly.com/' rel='nofollow noopener' target='_blank'>Requestly</a> does this with mock rules; Pawse (ours) does it with a Mock rule or per-request, and answers the CORS preflight for you so a not-yet-built endpoint still works. See <a href='../use-cases/mock-api-errors.html'>mocking API errors</a>.","../comparisons/pawse-vs-requestly.html"),
+    ("Option 2: Edit the real response","Sometimes you want the real API to run and only tweak what comes back. Pausing the response and editing its status, headers or body does that — closer to reality than a full mock. See <a href='../use-cases/edit-api-responses-in-chrome.html'>editing API responses</a>.",None),
+    ("Option 3: A proxy with a map/rewrite rule","Desktop proxies (Charles, Proxyman, mitmproxy) can map a request to a local file or rewrite the response. More setup, but they work beyond the browser and across devices.","../comparisons/pawse-vs-proxyman.html"),
+  ],
+  closing="For most front-end work, mocking or editing responses in the browser is the fastest path — no server, no deploy. Reach for a proxy when you need to mock traffic outside the browser or across devices.",
+  faqs=[("Can I mock an API that doesn't exist yet?","Yes. A browser mock answers the request directly. Pawse also answers the CORS preflight, so a not-yet-built cross-origin endpoint still resolves."),
+        ("What's the difference between mocking and editing a response?","A mock skips the API entirely; editing a response lets the real API run and changes only what comes back — closer to production behaviour."),
+        ("Do I need a mock server?","Often not. For browser front-ends, mocking or editing responses in the browser avoids standing up and hosting a server.")])
+
+def blog_post(b):
+    trail_html = f'<div class="wrap crumbs"><a href="../index.html">Home</a> › <a href="index.html">Blog</a> › <span>{b["kicker"]}</span></div>'
+    secs = ""
+    for item in b["sections"]:
+        h3, para, link = (item + (None,))[:3] if len(item)==2 else item
+        secs += f"<h2>{h3}</h2><p>{para}</p>"
+        if link: secs += f'<p><a href="{link}">Read the detailed comparison →</a></p>'
+    faqs_html = "".join(f"<h3>{q}</h3><p>{a}</p>" for q,a in b["faqs"])
+    body = f'''{trail_html}
+<article class="prose">
+<p class="kicker" style="color:var(--mint-ink);font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:.8rem">{b["kicker"]}</p>
+<h1>{b["title"]}</h1>
+<p class="post-meta">Published {b["date"]} · by the Pawse team</p>
+<p class="lead" style="margin-left:0;font-size:1.1rem">{b["intro"]}</p>
+{secs}
+<h2>FAQ</h2>
+{faqs_html}
+<p class="tool-note">Product names are trademarks of their respective owners; Pawse is independent and not affiliated with them. Capabilities described reflect general public information at the time of writing and can change.</p>
+<p style="margin-top:24px"><a class="btn primary lg" href="../docs.html#install">Try Pawse</a> <a class="btn lg" href="index.html">More articles</a></p>
+</article>'''
+    schema = _article_schema(b["title"], b["desc"], f"blog/{b['slug']}.html", b["date"]) + _faq_schema(b["faqs"])
+    write(f"blog/{b['slug']}.html", body, b["title"], b["desc"], schema)
+
+def build_blog():
+    cards = "".join(
+        f'<a class="post-card" href="{b["slug"]}.html"><span class="kicker">{b["kicker"]}</span><h3>{b["title"]}</h3><p>{b["desc"][:120]}…</p></a>'
+        for b in BLOG)
+    body = f'''<div class="wrap crumbs"><a href="../index.html">Home</a> › <span>Blog</span></div>
+<section class="hero" style="padding:28px 0 8px;text-align:left"><div class="wrap">
+<h1>Pawse blog</h1>
+<p class="lead" style="margin-left:0">Practical, honest writing on API testing and security — interception, mocking, IDOR/BOLA, and how the tools compare.</p>
+</div></section>
+<section class="wrap"><div class="blog-grid">{cards}</div></section>'''
+    write("blog/index.html", body, "Pawse blog — API testing & security, honestly",
+          "Practical guides on intercepting and mocking API requests, testing for IDOR/BOLA, and choosing tools — from the team behind Pawse.")
+    for b in BLOG:
+        blog_post(b)
+    print(f"blog done ({len(BLOG)})")
+
+# ---------- comparisons + blog appended below by the generator ----------
+build_comparisons()
+build_blog()
+
+# ---------- sitemap + robots (auto-discovered) ----------
+import glob as _glob
+html = sorted(_glob.glob("**/*.html", recursive=True))
+def _loc(f):
+    return "" if f == "index.html" else f
 sm = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
-for p in pages:
-    sm.append(f"  <url><loc>{SITE}/{p}</loc><changefreq>monthly</changefreq></url>")
+for f in html:
+    pr = "1.0" if f == "index.html" else "0.7" if "/" not in f else "0.6"
+    sm.append(f"  <url><loc>{SITE}/{_loc(f)}</loc><changefreq>monthly</changefreq><priority>{pr}</priority></url>")
 sm.append("</urlset>")
 open("sitemap.xml","w").write("\n".join(sm)+"\n")
 open("robots.txt","w").write(f"User-agent: *\nAllow: /\nSitemap: {SITE}/sitemap.xml\n")
-print("sitemap+robots done")
+print(f"sitemap+robots done ({len(html)} pages)")

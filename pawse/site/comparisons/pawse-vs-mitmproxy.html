@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pawse vs mitmproxy — scriptable CLI proxy vs a no-setup browser tool</title>
+<meta name="description" content="Pawse vs mitmproxy, honestly. mitmproxy is a powerful, scriptable, free proxy for the terminal; Pawse is a zero-setup browser extension. When each one is the right tool.">
+<link rel="canonical" href="https://pawse.example.com/comparisons/pawse-vs-mitmproxy.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pawse vs mitmproxy — scriptable CLI proxy vs a no-setup browser tool">
+<meta property="og:description" content="Pawse vs mitmproxy, honestly. mitmproxy is a powerful, scriptable, free proxy for the terminal; Pawse is a zero-setup browser extension. When each one is the right tool.">
+<meta property="og:url" content="https://pawse.example.com/comparisons/pawse-vs-mitmproxy.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pawse vs mitmproxy — scriptable CLI proxy vs a no-setup browser tool">
+<meta name="twitter:description" content="Pawse vs mitmproxy, honestly. mitmproxy is a powerful, scriptable, free proxy for the terminal; Pawse is a zero-setup browser extension. When each one is the right tool.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Pawse vs mitmproxy", "description": "Pawse vs mitmproxy, honestly. mitmproxy is a powerful, scriptable, free proxy for the terminal; Pawse is a zero-setup browser extension. When each one is the right tool.", "datePublished": "2026-12-02", "dateModified": "2026-12-02", "author": {"@type": "Organization", "name": "Pawse"}, "publisher": {"@type": "Organization", "name": "Pawse"}, "mainEntityOfPage": "https://pawse.example.com/comparisons/pawse-vs-mitmproxy.html"}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can Pawse script traffic like mitmproxy?", "acceptedAnswer": {"@type": "Answer", "text": "No. Pawse offers rules and auto-tamper for repeatable edits, but not a full scripting API. For programmatic control, use mitmproxy."}}, {"@type": "Question", "name": "Do I need to configure a proxy for Pawse?", "acceptedAnswer": {"@type": "Answer", "text": "No \u2014 it uses Chrome's debugger in one armed tab."}}, {"@type": "Question", "name": "Which captures mobile or server traffic?", "acceptedAnswer": {"@type": "Answer", "text": "mitmproxy. Pawse only sees the browser tab you arm."}}]}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://pawse.example.com/index.html"}, {"@type": "ListItem", "position": 2, "name": "Comparisons", "item": "https://pawse.example.com/comparisons/index.html"}, {"@type": "ListItem", "position": 3, "name": "vs mitmproxy"}]}</script>
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="../index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="../features.html">Features</a>
+<a href="../docs.html">Docs</a>
+<a href="../comparisons/index.html">Compare</a>
+<a href="../blog/index.html">Blog</a>
+<a href="../privacy.html">Privacy</a>
+<a class="btn primary" href="../docs.html#install">Install</a>
+</nav></div></header>
+<main><div class="wrap crumbs"><a href="../index.html">Home</a> › <a href="index.html">Comparisons</a> › <span>vs mitmproxy</span></div>
+<section class="hero" style="padding:28px 0 8px;text-align:left"><div class="wrap">
+<span class="tag">Comparison · honest, not sales</span>
+<h1 style="max-width:820px">Pawse vs mitmproxy</h1>
+<p class="lead" style="margin-left:0">mitmproxy — Interactive CLI/Python proxy. Here's where it's stronger, where Pawse is, and which to pick.</p>
+</div></section>
+<article class="prose">
+<p>mitmproxy is a free, open-source interactive HTTPS proxy you drive from the terminal (or its web UI, mitmweb), with a full Python scripting API for rewriting traffic programmatically. It's a favourite for automation and for capturing traffic from any client, not just browsers. Pawse trades that power for simplicity: no proxy, no certificate, no scripting — just arm a tab and work in a side panel.</p>
+<div class="verdict">
+<div class="vrow"><b>Pick Pawse if…</b><span>You want to click, not script, and you only need your own browser's API traffic.</span></div>
+<div class="vrow"><b>Pick mitmproxy if…</b><span>You want to script traffic rewriting, capture non-browser clients, or automate in CI.</span></div>
+</div>
+<h2>Feature comparison</h2>
+<table class="cmp"><thead><tr><th>Dimension</th><th class="col-pawse">Pawse</th><th>mitmproxy</th></tr></thead><tbody><tr><th>Interface</th><td class="col-pawse">Browser side panel</td><td>Terminal (mitmproxy) or web UI (mitmweb)</td></tr><tr><th>Setup</th><td class="col-pawse">Install extension, arm a tab</td><td>Install, configure proxy + certificate</td></tr><tr><th>Scripting / automation</th><td class="col-pawse">No (rules & auto-tamper only)</td><td>Full Python API</td></tr><tr><th>Captures non-browser traffic</th><td class="col-pawse">No</td><td>Yes</td></tr><tr><th>Security findings</th><td class="col-pawse">Yes, built-in</td><td>Build your own with scripts</td></tr><tr><th>IDOR replay-as</th><td class="col-pawse">Yes, built-in</td><td>Scriptable</td></tr><tr><th>Learning curve</th><td class="col-pawse">Low</td><td>Higher</td></tr><tr><th>Cost</th><td class="col-pawse">Free</td><td>Free & open-source</td></tr></tbody></table>
+<div class="cols-2">
+<div class="box lose"><h3>Where mitmproxy is stronger</h3><ul><li>Full Python scripting for programmatic rewriting and automation.</li><li>Captures any client's traffic, not just the browser.</li><li>Great for CI and repeatable automated flows.</li><li>Open-source and highly extensible.</li></ul></div>
+<div class="box win"><h3>Where Pawse is stronger</h3><ul><li>No proxy or certificate — nothing to configure.</li><li>Point-and-click UI with built-in security findings and IDOR replay.</li><li>Runs in the page with real cookies/CORS.</li><li>Much lower learning curve for a quick manual test.</li></ul></div>
+</div>
+<h2>Which should you use?</h2>
+<p>mitmproxy wins whenever you want to script or automate traffic manipulation, or capture something that isn't a browser. Pawse wins when you just want to pause a request in your app and poke at it by hand, with security checks already wired up. Different tools for different moods — automation versus a quick manual session.</p>
+<h2>FAQ</h2>
+<h3>Can Pawse script traffic like mitmproxy?</h3><p>No. Pawse offers rules and auto-tamper for repeatable edits, but not a full scripting API. For programmatic control, use mitmproxy.</p><h3>Do I need to configure a proxy for Pawse?</h3><p>No — it uses Chrome's debugger in one armed tab.</p><h3>Which captures mobile or server traffic?</h3><p>mitmproxy. Pawse only sees the browser tab you arm.</p>
+<p class="tool-note">mitmproxy is a trademark of its respective owner. Pawse is an independent project and isn't affiliated with or endorsed by mitmproxy. This comparison reflects general, public capabilities at the time of writing; features change, so check each tool's site (<a href="https://mitmproxy.org/" rel="nofollow noopener" target="_blank">https://mitmproxy.org/</a>) for the latest.</p>
+<p style="margin-top:24px"><a class="btn primary lg" href="../docs.html#install">Try Pawse</a> <a class="btn lg" href="index.html">See all comparisons</a></p>
+</article></main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="comparisons/index.html">Comparisons</a><a href="blog/index.html">Blog</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

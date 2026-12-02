@@ -1,11 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://pawse.example.com/</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://pawse.example.com/features.html</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://pawse.example.com/docs.html</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://pawse.example.com/privacy.html</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://pawse.example.com/use-cases/test-broken-authorization.html</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://pawse.example.com/use-cases/edit-api-responses-in-chrome.html</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://pawse.example.com/use-cases/mock-api-errors.html</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://pawse.example.com/use-cases/modify-request-headers.html</loc><changefreq>monthly</changefreq></url>
+  <url><loc>https://pawse.example.com/blog/best-chrome-extensions-to-intercept-http-requests.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/blog/how-to-mock-api-responses-without-a-mock-server.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/blog/index.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/blog/lightweight-burp-suite-alternatives-for-api-testing.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/blog/what-is-idor-bola-and-how-to-test-it.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/comparisons/index.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/comparisons/pawse-vs-burp-suite.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/comparisons/pawse-vs-charles-proxy.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/comparisons/pawse-vs-fiddler.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/comparisons/pawse-vs-mitmproxy.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/comparisons/pawse-vs-modheader.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/comparisons/pawse-vs-owasp-penetration-testing-kit.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/comparisons/pawse-vs-owasp-zap.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/comparisons/pawse-vs-postman.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/comparisons/pawse-vs-proxyman.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/comparisons/pawse-vs-requestly.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/docs.html</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://pawse.example.com/features.html</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://pawse.example.com/</loc><changefreq>monthly</changefreq><priority>1.0</priority></url>
+  <url><loc>https://pawse.example.com/privacy.html</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://pawse.example.com/use-cases/edit-api-responses-in-chrome.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/use-cases/mock-api-errors.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/use-cases/modify-request-headers.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://pawse.example.com/use-cases/test-broken-authorization.html</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
 </urlset>

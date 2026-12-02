@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Best Chrome extensions to intercept and modify HTTP requests (2026)</title>
+<meta name="description" content="A practical, honest roundup of Chrome extensions for intercepting, modifying and mocking HTTP requests in 2026 — Requestly, ModHeader, Pawse and others — with what each is actually good at.">
+<link rel="canonical" href="https://pawse.example.com/blog/best-chrome-extensions-to-intercept-http-requests.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Best Chrome extensions to intercept and modify HTTP requests (2026)">
+<meta property="og:description" content="A practical, honest roundup of Chrome extensions for intercepting, modifying and mocking HTTP requests in 2026 — Requestly, ModHeader, Pawse and others — with what each is actually good at.">
+<meta property="og:url" content="https://pawse.example.com/blog/best-chrome-extensions-to-intercept-http-requests.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Best Chrome extensions to intercept and modify HTTP requests (2026)">
+<meta name="twitter:description" content="A practical, honest roundup of Chrome extensions for intercepting, modifying and mocking HTTP requests in 2026 — Requestly, ModHeader, Pawse and others — with what each is actually good at.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Best Chrome extensions to intercept and modify HTTP requests (2026)", "description": "A practical, honest roundup of Chrome extensions for intercepting, modifying and mocking HTTP requests in 2026 \u2014 Requestly, ModHeader, Pawse and others \u2014 with what each is actually good at.", "datePublished": "2026-12-02", "dateModified": "2026-12-02", "author": {"@type": "Organization", "name": "Pawse"}, "publisher": {"@type": "Organization", "name": "Pawse"}, "mainEntityOfPage": "https://pawse.example.com/blog/best-chrome-extensions-to-intercept-http-requests.html"}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What's the difference between rule-based and interactive interception?", "acceptedAnswer": {"@type": "Answer", "text": "Rule-based tools (like Requestly) apply changes automatically whenever a request matches. Interactive tools (like Pawse) pause a specific live request so you can edit it by hand before it's sent."}}, {"@type": "Question", "name": "Can these extensions see HTTPS traffic?", "acceptedAnswer": {"@type": "Answer", "text": "Yes \u2014 they operate inside the browser, so they work with HTTPS pages without a proxy or certificate."}}, {"@type": "Question", "name": "Are any of them local-only?", "acceptedAnswer": {"@type": "Answer", "text": "Pawse is explicitly local-only with no account or backend. Others may offer cloud/account features \u2014 check each tool's policy."}}]}</script>
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="../index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="../features.html">Features</a>
+<a href="../docs.html">Docs</a>
+<a href="../comparisons/index.html">Compare</a>
+<a href="../blog/index.html">Blog</a>
+<a href="../privacy.html">Privacy</a>
+<a class="btn primary" href="../docs.html#install">Install</a>
+</nav></div></header>
+<main><div class="wrap crumbs"><a href="../index.html">Home</a> › <a href="index.html">Blog</a> › <span>Roundup</span></div>
+<article class="prose">
+<p class="kicker" style="color:var(--mint-ink);font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:.8rem">Roundup</p>
+<h1>Best Chrome extensions to intercept and modify HTTP requests (2026)</h1>
+<p class="post-meta">Published 2026-12-02 · by the Pawse team</p>
+<p class="lead" style="margin-left:0;font-size:1.1rem">If you build or test web apps, you eventually need to change a request or response without changing the code. Browser extensions make that quick. Here are the ones worth knowing, and — honestly — what each is best at. We include our own tool, Pawse, and try to be fair about where the others beat it.</p>
+<h2>Requestly — the all-rounder</h2><p><a href='https://requestly.com/' rel='nofollow noopener' target='_blank'>Requestly</a> is the most full-featured: rule-based URL redirects, header modification, API mocking, script injection and more, with a desktop app and team/cloud features. If you want always-on rules across a team, start here. The trade-offs are that it's rule-based rather than interactive, and it has an optional account/cloud layer.</p><p><a href="pawse-vs-requestly.html">Read the detailed comparison →</a></p><h2>ModHeader — headers, done simply</h2><p><a href='https://modheader.com/' rel='nofollow noopener' target='_blank'>ModHeader</a> does one thing — add, change or remove request/response headers — and does it reliably with toggleable profiles. If headers are all you need, nothing is simpler.</p><p><a href="pawse-vs-modheader.html">Read the detailed comparison →</a></p><h2>Pawse — interactive editing + security checks</h2><p>Pawse (ours) pauses a live request so you can edit the body, query, headers or the response by hand, mock it, or replay it as another user to test for IDOR/BOLA — plus passive security checks. It's local-only with no account. It's heavier than ModHeader and less rule-automated than Requestly; it shines for interactive, security-minded testing of your own API.</p><h2>Others worth a look</h2><p>There are smaller players for mocking and interception (for example Mockery and various 'HTTP interceptor' extensions). They're fine for narrow jobs; evaluate them against the two leaders above.</p>
+<h2>FAQ</h2>
+<h3>What's the difference between rule-based and interactive interception?</h3><p>Rule-based tools (like Requestly) apply changes automatically whenever a request matches. Interactive tools (like Pawse) pause a specific live request so you can edit it by hand before it's sent.</p><h3>Can these extensions see HTTPS traffic?</h3><p>Yes — they operate inside the browser, so they work with HTTPS pages without a proxy or certificate.</p><h3>Are any of them local-only?</h3><p>Pawse is explicitly local-only with no account or backend. Others may offer cloud/account features — check each tool's policy.</p>
+<p class="tool-note">Product names are trademarks of their respective owners; Pawse is independent and not affiliated with them. Capabilities described reflect general public information at the time of writing and can change.</p>
+<p style="margin-top:24px"><a class="btn primary lg" href="../docs.html#install">Try Pawse</a> <a class="btn lg" href="index.html">More articles</a></p>
+</article></main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="comparisons/index.html">Comparisons</a><a href="blog/index.html">Blog</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

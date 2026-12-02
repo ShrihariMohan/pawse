@@ -10,6 +10,8 @@ features.html                  Full feature list
 docs.html                      Install + usage guide
 privacy.html                   Privacy policy (also satisfies the Web Store requirement)
 use-cases/*.html               SEO long-tail pages (IDOR, edit responses, mock errors, headers)
+comparisons/*.html             Honest "Pawse vs <tool>" comparison pages + index
+blog/*.html                    SEO articles (roundups, guides, explainers) + index
 assets/styles.css              Shared theme (ported from the extension)
 sitemap.xml, robots.txt        SEO
 ```
@@ -24,6 +26,15 @@ sitemap.xml, robots.txt        SEO
 ## Host it
 
 It's plain static files — host anywhere: GitHub Pages, Netlify, Cloudflare Pages, S3 + CloudFront, or any web server. No build step. Just serve the `site/` folder at your domain root so `/sitemap.xml` and `/robots.txt` resolve.
+
+## Adding comparison or blog pages
+
+Comparison and blog pages are **data-driven** in `scripts/gen-site.py`:
+
+- Add a `C(slug=..., tool=..., ...)` entry to create a new "Pawse vs X" page (it lands in `comparisons/`, and the nav, comparisons index, sitemap and schema update automatically).
+- Add a `B(slug=..., title=..., sections=[...], faqs=[...])` entry to create a new blog post.
+
+Then run the generator. Comparisons are written to be **honest** — each has a "Where <tool> is stronger" box; keep that when adding more, and avoid overselling. Every page carries Article + FAQ (and breadcrumb) schema for SEO, and the sitemap is rebuilt by scanning the folder, so new pages are picked up with no extra wiring.
 
 ## Regenerate
 

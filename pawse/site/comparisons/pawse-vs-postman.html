@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pawse vs Postman — sending requests vs intercepting them</title>
+<meta name="description" content="Pawse vs Postman, honestly — they solve different problems. Postman builds and sends API requests from scratch; Pawse intercepts and edits the requests your real app already sends, and tests their security.">
+<link rel="canonical" href="https://pawse.example.com/comparisons/pawse-vs-postman.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pawse vs Postman — sending requests vs intercepting them">
+<meta property="og:description" content="Pawse vs Postman, honestly — they solve different problems. Postman builds and sends API requests from scratch; Pawse intercepts and edits the requests your real app already sends, and tests their security.">
+<meta property="og:url" content="https://pawse.example.com/comparisons/pawse-vs-postman.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pawse vs Postman — sending requests vs intercepting them">
+<meta name="twitter:description" content="Pawse vs Postman, honestly — they solve different problems. Postman builds and sends API requests from scratch; Pawse intercepts and edits the requests your real app already sends, and tests their security.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Pawse vs Postman", "description": "Pawse vs Postman, honestly \u2014 they solve different problems. Postman builds and sends API requests from scratch; Pawse intercepts and edits the requests your real app already sends, and tests their security.", "datePublished": "2026-12-02", "dateModified": "2026-12-02", "author": {"@type": "Organization", "name": "Pawse"}, "publisher": {"@type": "Organization", "name": "Pawse"}, "mainEntityOfPage": "https://pawse.example.com/comparisons/pawse-vs-postman.html"}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is Pawse a Postman alternative?", "acceptedAnswer": {"@type": "Answer", "text": "Not directly \u2014 Postman builds requests; Pawse intercepts the ones your app already makes. They solve different problems."}}, {"@type": "Question", "name": "Can Pawse send a request from scratch?", "acceptedAnswer": {"@type": "Answer", "text": "Its Repeater can edit and resend a captured request, but Pawse isn't an API client like Postman."}}, {"@type": "Question", "name": "Which tests security?", "acceptedAnswer": {"@type": "Answer", "text": "Pawse \u2014 passive findings and IDOR/BOLA replay. Postman focuses on building and testing API calls, not security assessment."}}]}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://pawse.example.com/index.html"}, {"@type": "ListItem", "position": 2, "name": "Comparisons", "item": "https://pawse.example.com/comparisons/index.html"}, {"@type": "ListItem", "position": 3, "name": "vs Postman"}]}</script>
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="../index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="../features.html">Features</a>
+<a href="../docs.html">Docs</a>
+<a href="../comparisons/index.html">Compare</a>
+<a href="../blog/index.html">Blog</a>
+<a href="../privacy.html">Privacy</a>
+<a class="btn primary" href="../docs.html#install">Install</a>
+</nav></div></header>
+<main><div class="wrap crumbs"><a href="../index.html">Home</a> › <a href="index.html">Comparisons</a> › <span>vs Postman</span></div>
+<section class="hero" style="padding:28px 0 8px;text-align:left"><div class="wrap">
+<span class="tag">Comparison · honest, not sales</span>
+<h1 style="max-width:820px">Pawse vs Postman</h1>
+<p class="lead" style="margin-left:0">Postman — API client (build & send requests). Here's where it's stronger, where Pawse is, and which to pick.</p>
+</div></section>
+<article class="prose">
+<p>Postman is an API client: you build requests from scratch, organise them in collections, write tests and share them with your team. It's where you design and exercise an API deliberately. Pawse works on the other side — it intercepts the requests your real front-end already makes, so you test the app's actual behaviour, and it adds security checks. They're complementary more than competing.</p>
+<div class="verdict">
+<div class="vrow"><b>Pick Pawse if…</b><span>You want to test the requests your real app sends — as the app, with its cookies and context — and check their security.</span></div>
+<div class="vrow"><b>Pick Postman if…</b><span>You want to design, organise, document and share API requests, write tests, and run collections.</span></div>
+</div>
+<h2>Feature comparison</h2>
+<table class="cmp"><thead><tr><th>Dimension</th><th class="col-pawse">Pawse</th><th>Postman</th></tr></thead><tbody><tr><th>Core job</th><td class="col-pawse">Intercept & edit the app's real requests</td><td>Build & send requests you craft</td></tr><tr><th>Runs as the app (cookies/CORS)</th><td class="col-pawse">Yes</td><td>No — a separate client</td></tr><tr><th>Collections / docs / sharing</th><td class="col-pawse">No</td><td>Yes, its strength</td></tr><tr><th>Automated test scripts</th><td class="col-pawse">No</td><td>Yes</td></tr><tr><th>Mocking</th><td class="col-pawse">Yes, in the browser</td><td>Yes (mock servers)</td></tr><tr><th>Security findings / IDOR replay</th><td class="col-pawse">Yes</td><td>Not a focus</td></tr><tr><th>Account / cloud</th><td class="col-pawse">None</td><td>Account & cloud workspace</td></tr><tr><th>Price</th><td class="col-pawse">Free</td><td>Free tier + paid</td></tr></tbody></table>
+<div class="cols-2">
+<div class="box lose"><h3>Where Postman is stronger</h3><ul><li>Purpose-built for designing, organising and documenting APIs.</li><li>Collections, environments, test scripts and team sharing.</li><li>Runs a request independent of any app.</li><li>Mature ecosystem and collaboration.</li></ul></div>
+<div class="box win"><h3>Where Pawse is stronger</h3><ul><li>Tests the requests your real app actually sends, in context.</li><li>Edits a live request mid-flight and sees the app's reaction.</li><li>Security checks and IDOR/BOLA replay built in.</li><li>Local-only, no account.</li></ul></div>
+</div>
+<h2>Which should you use?</h2>
+<p>This isn't really either/or: Postman is for building and sharing API requests; Pawse is for intercepting and security-testing the ones your app sends for real. Use Postman to design and document, and Pawse to verify how the live app behaves and whether its API leaks or mis-authorises. Many developers use both.</p>
+<h2>FAQ</h2>
+<h3>Is Pawse a Postman alternative?</h3><p>Not directly — Postman builds requests; Pawse intercepts the ones your app already makes. They solve different problems.</p><h3>Can Pawse send a request from scratch?</h3><p>Its Repeater can edit and resend a captured request, but Pawse isn't an API client like Postman.</p><h3>Which tests security?</h3><p>Pawse — passive findings and IDOR/BOLA replay. Postman focuses on building and testing API calls, not security assessment.</p>
+<p class="tool-note">Postman is a trademark of its respective owner. Pawse is an independent project and isn't affiliated with or endorsed by Postman. This comparison reflects general, public capabilities at the time of writing; features change, so check each tool's site (<a href="https://www.postman.com/" rel="nofollow noopener" target="_blank">https://www.postman.com/</a>) for the latest.</p>
+<p style="margin-top:24px"><a class="btn primary lg" href="../docs.html#install">Try Pawse</a> <a class="btn lg" href="index.html">See all comparisons</a></p>
+</article></main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="comparisons/index.html">Comparisons</a><a href="blog/index.html">Blog</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

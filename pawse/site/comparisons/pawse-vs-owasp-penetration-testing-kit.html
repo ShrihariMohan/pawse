@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pawse vs OWASP Penetration Testing Kit — two browser security extensions compared</title>
+<meta name="description" content="Pawse vs the OWASP Penetration Testing Kit extension, honestly. Both run in the browser for security testing; the Pentest Kit is a broad recon toolkit, Pawse is a focused intercept-edit-replay loop with a local-only promise.">
+<link rel="canonical" href="https://pawse.example.com/comparisons/pawse-vs-owasp-penetration-testing-kit.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pawse vs OWASP Penetration Testing Kit — two browser security extensions compared">
+<meta property="og:description" content="Pawse vs the OWASP Penetration Testing Kit extension, honestly. Both run in the browser for security testing; the Pentest Kit is a broad recon toolkit, Pawse is a focused intercept-edit-replay loop with a local-only promise.">
+<meta property="og:url" content="https://pawse.example.com/comparisons/pawse-vs-owasp-penetration-testing-kit.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pawse vs OWASP Penetration Testing Kit — two browser security extensions compared">
+<meta name="twitter:description" content="Pawse vs the OWASP Penetration Testing Kit extension, honestly. Both run in the browser for security testing; the Pentest Kit is a broad recon toolkit, Pawse is a focused intercept-edit-replay loop with a local-only promise.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Pawse vs OWASP Penetration Testing Kit", "description": "Pawse vs the OWASP Penetration Testing Kit extension, honestly. Both run in the browser for security testing; the Pentest Kit is a broad recon toolkit, Pawse is a focused intercept-edit-replay loop with a local-only promise.", "datePublished": "2026-12-02", "dateModified": "2026-12-02", "author": {"@type": "Organization", "name": "Pawse"}, "publisher": {"@type": "Organization", "name": "Pawse"}, "mainEntityOfPage": "https://pawse.example.com/comparisons/pawse-vs-owasp-penetration-testing-kit.html"}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Which is more beginner-friendly?", "acceptedAnswer": {"@type": "Answer", "text": "Pawse is more guided and dev/QA-oriented; the Pentest Kit assumes more security background and offers more breadth."}}, {"@type": "Question", "name": "Do both decode JWTs?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Pawse also lets you edit, re-sign (HS*) and apply the token back to the request."}}, {"@type": "Question", "name": "Is either one local-only?", "acceptedAnswer": {"@type": "Answer", "text": "Pawse is explicitly local-only with no account. Check the Pentest Kit's own documentation for its data handling."}}]}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://pawse.example.com/index.html"}, {"@type": "ListItem", "position": 2, "name": "Comparisons", "item": "https://pawse.example.com/comparisons/index.html"}, {"@type": "ListItem", "position": 3, "name": "vs OWASP Penetration Testing Kit"}]}</script>
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="../index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="../features.html">Features</a>
+<a href="../docs.html">Docs</a>
+<a href="../comparisons/index.html">Compare</a>
+<a href="../blog/index.html">Blog</a>
+<a href="../privacy.html">Privacy</a>
+<a class="btn primary" href="../docs.html#install">Install</a>
+</nav></div></header>
+<main><div class="wrap crumbs"><a href="../index.html">Home</a> › <a href="index.html">Comparisons</a> › <span>vs OWASP Penetration Testing Kit</span></div>
+<section class="hero" style="padding:28px 0 8px;text-align:left"><div class="wrap">
+<span class="tag">Comparison · honest, not sales</span>
+<h1 style="max-width:820px">Pawse vs OWASP Penetration Testing Kit</h1>
+<p class="lead" style="margin-left:0">OWASP Penetration Testing Kit — Browser pentest extension. Here's where it's stronger, where Pawse is, and which to pick.</p>
+</div></section>
+<article class="prose">
+<p>The OWASP Penetration Testing Kit (by pentestkit.co.uk) is the browser extension closest to Pawse in intent. It packs a lot into the browser: a request editor, JWT decoding, Swagger/OpenAPI awareness, technology and recon information, and more — aimed at penetration testers. Pawse is narrower and more opinionated: a clean intercept → edit → mock → replay → findings loop, built as much for developers and QA as for security folks, with a strict local-only stance.</p>
+<div class="verdict">
+<div class="vrow"><b>Pick Pawse if…</b><span>You want a focused, developer-friendly intercept-and-test workflow with built-in IDOR replay and a local-only promise.</span></div>
+<div class="vrow"><b>Pick OWASP Penetration Testing Kit if…</b><span>You want a broad pentester toolkit in the browser — recon, tech fingerprinting, and many utilities in one place.</span></div>
+</div>
+<h2>Feature comparison</h2>
+<table class="cmp"><thead><tr><th>Dimension</th><th class="col-pawse">Pawse</th><th>OWASP Penetration Testing Kit</th></tr></thead><tbody><tr><th>Focus</th><td class="col-pawse">Intercept, edit, mock, replay, findings</td><td>Broad pentest/recon toolkit</td></tr><tr><th>Request editor</th><td class="col-pawse">Yes, interactive pause-and-edit</td><td>Yes</td></tr><tr><th>JWT tooling</th><td class="col-pawse">Decode, edit, re-sign, apply back</td><td>JWT decoding</td></tr><tr><th>OpenAPI / Swagger</th><td class="col-pawse">Import for index coverage</td><td>Awareness / parsing</td></tr><tr><th>IDOR/BOLA replay-as</th><td class="col-pawse">Yes, with a finding</td><td>Varies</td></tr><tr><th>Passive security findings</th><td class="col-pawse">Yes (CORS, cookies, headers, leaks)</td><td>Recon-oriented</td></tr><tr><th>Audience</th><td class="col-pawse">Developers, QA and security</td><td>Penetration testers</td></tr><tr><th>Data</th><td class="col-pawse">Local only, no account</td><td>Check the tool's own policy</td></tr></tbody></table>
+<div class="cols-2">
+<div class="box lose"><h3>Where OWASP Penetration Testing Kit is stronger</h3><ul><li>Broader toolkit — recon, fingerprinting and more utilities.</li><li>Established in the pentesting community.</li><li>More general-purpose for offensive testing.</li></ul></div>
+<div class="box win"><h3>Where Pawse is stronger</h3><ul><li>A tighter, more guided intercept-edit-replay-findings loop.</li><li>Dev/QA-friendly UI, not just a pentester tool.</li><li>Built-in replay-as-profile IDOR/BOLA test with a clear finding.</li><li>Explicit local-only, no-collection promise and a clean reporting flow (Jira/Markdown/Slack/HAR).</li></ul></div>
+</div>
+<h2>Which should you use?</h2>
+<p>If you want a Swiss-army pentest kit in the browser, the OWASP Penetration Testing Kit gives you more breadth. If you want a focused, well-signposted workflow for pausing, editing and replaying your own API's requests — and nice reports to file — Pawse is the more streamlined choice. They overlap, but they're built for slightly different people.</p>
+<h2>FAQ</h2>
+<h3>Which is more beginner-friendly?</h3><p>Pawse is more guided and dev/QA-oriented; the Pentest Kit assumes more security background and offers more breadth.</p><h3>Do both decode JWTs?</h3><p>Yes. Pawse also lets you edit, re-sign (HS*) and apply the token back to the request.</p><h3>Is either one local-only?</h3><p>Pawse is explicitly local-only with no account. Check the Pentest Kit's own documentation for its data handling.</p>
+<p class="tool-note">OWASP Penetration Testing Kit is a trademark of its respective owner. Pawse is an independent project and isn't affiliated with or endorsed by OWASP Penetration Testing Kit. This comparison reflects general, public capabilities at the time of writing; features change, so check each tool's site (<a href="https://pentestkit.co.uk/" rel="nofollow noopener" target="_blank">https://pentestkit.co.uk/</a>) for the latest.</p>
+<p style="margin-top:24px"><a class="btn primary lg" href="../docs.html#install">Try Pawse</a> <a class="btn lg" href="index.html">See all comparisons</a></p>
+</article></main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="comparisons/index.html">Comparisons</a><a href="blog/index.html">Blog</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>

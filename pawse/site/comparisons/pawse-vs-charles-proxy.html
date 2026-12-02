@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pawse vs Charles Proxy — desktop proxy vs a browser extension</title>
+<meta name="description" content="Pawse vs Charles Proxy, honestly. Charles is a well-loved desktop HTTP proxy for inspecting and rewriting traffic (incl. mobile); Pawse is a no-setup browser extension with security testing. Where each fits.">
+<link rel="canonical" href="https://pawse.example.com/comparisons/pawse-vs-charles-proxy.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pawse vs Charles Proxy — desktop proxy vs a browser extension">
+<meta property="og:description" content="Pawse vs Charles Proxy, honestly. Charles is a well-loved desktop HTTP proxy for inspecting and rewriting traffic (incl. mobile); Pawse is a no-setup browser extension with security testing. Where each fits.">
+<meta property="og:url" content="https://pawse.example.com/comparisons/pawse-vs-charles-proxy.html">
+<meta property="og:site_name" content="Pawse">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pawse vs Charles Proxy — desktop proxy vs a browser extension">
+<meta name="twitter:description" content="Pawse vs Charles Proxy, honestly. Charles is a well-loved desktop HTTP proxy for inspecting and rewriting traffic (incl. mobile); Pawse is a no-setup browser extension with security testing. Where each fits.">
+<meta name="theme-color" content="#17936d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cg fill=%22%232fc495%22%3E%3Cellipse cx=%2232%22 cy=%2242%22 rx=%2214%22 ry=%2212%22/%3E%3Cellipse cx=%2214%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3Cellipse cx=%2225%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2239%22 cy=%2216%22 rx=%226%22 ry=%228%22/%3E%3Cellipse cx=%2250%22 cy=%2227%22 rx=%226%22 ry=%227.5%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/styles.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Pawse Interceptor", "applicationCategory": "DeveloperApplication", "operatingSystem": "Chrome 118+", "description": "Pause, edit, mock or auto-tamper API requests and responses from a dev or staging app, replay as another user to test IDOR/BOLA, inspect JWTs, and spot security issues. Local only.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Pawse vs Charles Proxy", "description": "Pawse vs Charles Proxy, honestly. Charles is a well-loved desktop HTTP proxy for inspecting and rewriting traffic (incl. mobile); Pawse is a no-setup browser extension with security testing. Where each fits.", "datePublished": "2026-12-02", "dateModified": "2026-12-02", "author": {"@type": "Organization", "name": "Pawse"}, "publisher": {"@type": "Organization", "name": "Pawse"}, "mainEntityOfPage": "https://pawse.example.com/comparisons/pawse-vs-charles-proxy.html"}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can Pawse debug mobile apps?", "acceptedAnswer": {"@type": "Answer", "text": "No \u2014 Pawse is browser-only. Charles is the better choice for mobile traffic."}}, {"@type": "Question", "name": "Does Pawse simulate slow networks?", "acceptedAnswer": {"@type": "Answer", "text": "It can inject latency per rule when mocking or tampering, but Charles has far more detailed throttling."}}, {"@type": "Question", "name": "Is Pawse free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Charles is paid with a trial."}}]}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://pawse.example.com/index.html"}, {"@type": "ListItem", "position": 2, "name": "Comparisons", "item": "https://pawse.example.com/comparisons/index.html"}, {"@type": "ListItem", "position": 3, "name": "vs Charles Proxy"}]}</script>
+</head>
+<body>
+<header class="site-head"><div class="wrap nav">
+<a class="brand" href="../index.html"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<nav class="nav-links">
+<a href="../features.html">Features</a>
+<a href="../docs.html">Docs</a>
+<a href="../comparisons/index.html">Compare</a>
+<a href="../blog/index.html">Blog</a>
+<a href="../privacy.html">Privacy</a>
+<a class="btn primary" href="../docs.html#install">Install</a>
+</nav></div></header>
+<main><div class="wrap crumbs"><a href="../index.html">Home</a> › <a href="index.html">Comparisons</a> › <span>vs Charles Proxy</span></div>
+<section class="hero" style="padding:28px 0 8px;text-align:left"><div class="wrap">
+<span class="tag">Comparison · honest, not sales</span>
+<h1 style="max-width:820px">Pawse vs Charles Proxy</h1>
+<p class="lead" style="margin-left:0">Charles Proxy — HTTP debugging proxy (desktop). Here's where it's stronger, where Pawse is, and which to pick.</p>
+</div></section>
+<article class="prose">
+<p>Charles is a popular desktop HTTP proxy, especially loved for debugging mobile app traffic via its proxy and SSL options. It inspects, throttles, rewrites and replays traffic across your machine and devices. Pawse does a narrower, browser-only job, but without the proxy and certificate setup, and with security testing built in.</p>
+<div class="verdict">
+<div class="vrow"><b>Pick Pawse if…</b><span>Your target is a web app's API in the browser and you want zero setup plus security checks.</span></div>
+<div class="vrow"><b>Pick Charles Proxy if…</b><span>You need to debug mobile or desktop app traffic, or want Charles's throttling and rewrite tooling across devices.</span></div>
+</div>
+<h2>Feature comparison</h2>
+<table class="cmp"><thead><tr><th>Dimension</th><th class="col-pawse">Pawse</th><th>Charles Proxy</th></tr></thead><tbody><tr><th>Scope</th><td class="col-pawse">One armed browser tab</td><td>System + mobile device traffic</td></tr><tr><th>Setup</th><td class="col-pawse">Install extension</td><td>Install app, proxy + SSL certificates</td></tr><tr><th>Mobile debugging</th><td class="col-pawse">No</td><td>Yes (its strength)</td></tr><tr><th>Throttling / bandwidth sim</th><td class="col-pawse">Latency injection on rules</td><td>Yes, detailed</td></tr><tr><th>Edit & replay</th><td class="col-pawse">Yes</td><td>Yes (rewrite, repeat)</td></tr><tr><th>Security findings</th><td class="col-pawse">Built-in</td><td>Not a focus</td></tr><tr><th>Cost</th><td class="col-pawse">Free</td><td>Paid (trial available)</td></tr></tbody></table>
+<div class="cols-2">
+<div class="box lose"><h3>Where Charles Proxy is stronger</h3><ul><li>Excellent for mobile app traffic debugging.</li><li>Detailed throttling and rewrite rules across devices.</li><li>Mature desktop tooling and session management.</li><li>Sees traffic beyond the browser.</li></ul></div>
+<div class="box win"><h3>Where Pawse is stronger</h3><ul><li>No proxy or certificates to install.</li><li>Free, with security checks and IDOR replay built in.</li><li>Local-only, no account.</li><li>Runs in the real page with its cookies/CORS.</li></ul></div>
+</div>
+<h2>Which should you use?</h2>
+<p>If you debug mobile or cross-device traffic, Charles is worth its price and Pawse can't help there. For a browser-based, security-aware test of your own API with no setup, Pawse is the lighter option. Teams often own Charles for mobile and reach for a browser tool for quick web checks.</p>
+<h2>FAQ</h2>
+<h3>Can Pawse debug mobile apps?</h3><p>No — Pawse is browser-only. Charles is the better choice for mobile traffic.</p><h3>Does Pawse simulate slow networks?</h3><p>It can inject latency per rule when mocking or tampering, but Charles has far more detailed throttling.</p><h3>Is Pawse free?</h3><p>Yes. Charles is paid with a trial.</p>
+<p class="tool-note">Charles Proxy is a trademark of its respective owner. Pawse is an independent project and isn't affiliated with or endorsed by Charles Proxy. This comparison reflects general, public capabilities at the time of writing; features change, so check each tool's site (<a href="https://www.charlesproxy.com/" rel="nofollow noopener" target="_blank">https://www.charlesproxy.com/</a>) for the latest.</p>
+<p style="margin-top:24px"><a class="btn primary lg" href="../docs.html#install">Try Pawse</a> <a class="btn lg" href="index.html">See all comparisons</a></p>
+</article></main>
+<footer class="site-foot"><div class="wrap foot-grid">
+<div><a class="brand" href="./index.html" style="font-size:1rem"><svg class="paw" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="42" rx="14" ry="12"/><ellipse cx="14" cy="27" rx="6" ry="7.5" transform="rotate(-18 14 27)"/><ellipse cx="25" cy="16" rx="6" ry="8"/><ellipse cx="39" cy="16" rx="6" ry="8"/><ellipse cx="50" cy="27" rx="6" ry="7.5" transform="rotate(18 50 27)"/></svg><span>Pawse</span></a>
+<p style="margin:8px 0 0;max-width:320px">A manual QA and security-testing tool for your own dev and staging APIs. Runs entirely in your browser.</p></div>
+<div class="foot-links">
+<a href="features.html">Features</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a>
+<a href="comparisons/index.html">Comparisons</a><a href="blog/index.html">Blog</a>
+<a href="use-cases/test-broken-authorization.html">Test IDOR</a>
+</div></div>
+<div class="wrap" style="margin-top:20px">© Pawse. Not affiliated with Google or Chrome. “Local only” means no backend, no telemetry, no account.</div>
+</footer>
+</body></html>
