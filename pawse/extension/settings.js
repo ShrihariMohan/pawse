@@ -2,13 +2,24 @@
 // worker watches; history, findings, index imports and Delete all go through the worker.
 import { h, $, toast, connectWorker, download, pickFile, stamp, switchEl } from './lib/ui.js';
 import { DEFAULT_SETTINGS, sanitizeSettings, exportRulesFile, exportSettingsFile, parseImport, mergeRules, MAX_HISTORY, sanitizeProfile, sanitizeProfiles, MAX_PROFILES } from './lib/config.js';
+import { bootTheme, applyTheme, PRESETS, DEFAULT_THEME, sanitizeTheme, contrastRatio, THEME_MODES } from './lib/theme.js';
+import { sanitizeScan, DEFAULT_SCAN, sanitizeRedirect, sanitizeMatchReplace, sanitizeTransforms, MR_TARGETS } from './lib/config.js';
+import { SCAN_CHECKS } from './lib/scan.js';
+bootTheme();
+const GITHUB_URL = 'https://github.com/ShrihariMohan/pawse';
+const REVIEW_URL = 'https://chromewebstore.google.com/detail/pawse-interceptor/lifdjjnfnemeedpgoieohgafnhmopcmd/reviews';
+const theme = () => sanitizeTheme(state?.themeVal || DEFAULT_THEME);
 
 let state = null;
 let sig = '';
 let includeIndex = false;
+chrome.storage.local.get('theme').then(({ theme }) => { if (state) { state.themeVal = theme; sig = ''; render(); } else pendingTheme = theme; });
+let pendingTheme = null;
+chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.theme && state) { state.themeVal = ch.theme.newValue; sig = ''; render(); } });
 const call = connectWorker((s) => {
+  s.themeVal = state?.themeVal ?? pendingTheme;
   state = s;
-  const next = JSON.stringify([s.settings, s.rules, s.historyCount, Object.keys(s.index).length, Object.keys(s.findings || {}).length, !!s.armed, s.profiles]);
+  const next = JSON.stringify([s.settings, s.rules, s.historyCount, Object.keys(s.index).length, Object.keys(s.findings || {}).length, !!s.armed, s.profiles, s.redirects, s.matchReplace, s.scan, s.themeVal]);
   if (next === sig) return;
   sig = next;
   render();
@@ -53,7 +64,7 @@ function render() {
     ae.addEventListener('blur', () => { sig = ''; render(); }, { once: true });
     return;
   }
-  main.replaceChildren(privacySection(), interceptionSection(), headersSection(), toolsSection(), profilesSection(), rulesSection(), backupSection(), workspaceSection());
+  main.replaceChildren(reviewSection(), themeSection(), interceptionSection(), scannerSection(), headersSection(), toolsSection(), profilesSection(), transformsSection(), rulesSection(), privacySection(), backupSection(), workspaceSection());
   window.scrollTo(0, y);
 }
 
@@ -298,3 +309,104 @@ async function importFlow(expected) {
 }
 
 if (location.hash) setTimeout(() => document.querySelector(location.hash)?.scrollIntoView(), 100);
+
+
+// ---------- Review / star ----------
+function reviewSection() {
+  return section('review', 'Enjoying Pawse?', 'Pawse is free and local-only. A review or a star genuinely helps — and if you ask for a feature in your review, it gets built.',
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary', type: 'button', text: '★ Rate & review', onclick: () => chrome.tabs.create({ url: REVIEW_URL }) }),
+      h('button', { class: 'btn', type: 'button', text: 'Star on GitHub', onclick: () => chrome.tabs.create({ url: GITHUB_URL }) })),
+    h('p', { class: 'prow-help', text: 'Request any feature in your Chrome Web Store review — we read them and build them.' }));
+}
+
+// ---------- Theme ----------
+function themeSection() {
+  const t = theme();
+  const save = (patch) => { const next = sanitizeTheme({ ...t, ...patch }); applyTheme(next); chrome.storage.local.set({ theme: next }); state.themeVal = next; sig = ''; render(); };
+  const modeSeg = h('fieldset', { class: 'seg' }, h('legend', { text: 'Mode' }),
+    THEME_MODES.map((m) => h('label', {}, h('input', { type: 'radio', name: 'tmode', value: m, checked: t.mode === m, onchange: () => save({ mode: m }) }), h('span', { text: m[0].toUpperCase() + m.slice(1) }))));
+  const presets = h('div', { class: 'chips' }, PRESETS.map((pr) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(t.primary === pr.primary && t.secondary === pr.secondary), onclick: () => save({ primary: pr.primary, secondary: pr.secondary }) },
+    h('span', { class: 'swatch', style: `background:${pr.primary}` }), ' ' + pr.name)));
+  const primary = h('input', { type: 'color', value: t.primary, oninput: (e) => save({ primary: e.target.value }) });
+  const secondary = h('input', { type: 'color', value: t.secondary, oninput: (e) => save({ secondary: e.target.value }) });
+  const cr = contrastRatio('#ffffff', t.primary);
+  return section('theme', 'Theme', 'Pick light, dark or follow your system, and set the accent colours. Applies to the side panel, this page and the Workspace.',
+    settingRow('Appearance', 'Explicit light or dark overrides your system setting.', modeSeg),
+    settingRow('Primary colour', 'Buttons, the armed state and primary accents.', primary),
+    settingRow('Secondary colour', 'Links, focus rings and secondary accents.', secondary),
+    h('div', { class: 'prow' }, h('div', { class: 'prow-text' }, h('div', { class: 'prow-title', text: 'Presets' }), h('div', { class: 'prow-help', text: 'Quick starting points — tweak from there.' })), h('div', { class: 'prow-control' }, presets)),
+    cr < 2.5 ? h('p', { class: 'prow-help', style: 'color:var(--amber)', text: 'Heads up: this primary colour is quite light; white text on it may be hard to read on buttons.' }) : null);
+}
+
+// ---------- Scanner ----------
+function scanCfg() { return sanitizeScan(state?.scan || DEFAULT_SCAN); }
+function saveScan(patch, msg) { const next = sanitizeScan({ ...scanCfg(), ...patch }); chrome.storage.local.set({ scan: next }); if (msg) toast(msg); state.scan = next; sig = ''; render(); }
+function scannerSection() {
+  const c = scanCfg();
+  const num = (key, label, min, max, step) => settingRow(label, null, h('input', { type: 'number', class: 'num', min: String(min), max: String(max), step: String(step), value: String(c[key]), onchange: (e) => { const v = Math.min(max, Math.max(min, Number(e.target.value) || min)); e.target.value = String(v); saveScan({ [key]: v }); } }));
+  const checkRow = (chk) => {
+    const on = c.checks[chk.id] && (chk.mode === 'safe' || c.aggressive);
+    const disabled = chk.mode === 'aggressive' && !c.aggressive;
+    return h('div', { class: 'prow' },
+      h('div', { class: 'prow-text' }, h('div', { class: 'prow-title' }, chk.label, chk.mode === 'aggressive' ? h('span', { class: 'pill tamper', style: 'margin-left:8px', text: 'aggressive' }) : null), h('div', { class: 'prow-help', text: chk.desc })),
+      h('div', { class: 'prow-control' }, disabled ? h('span', { class: 'muted small', text: 'needs aggressive' }) : switchEl(on, chk.label, () => saveScan({ checks: { ...c.checks, [chk.id]: !c.checks[chk.id] } }))));
+  };
+  return section('scanner', 'Active scanner', 'The Workspace scanner replays crafted requests against your armed tab to look for auth bypass, IDOR, injection and more. It sends real requests, so only run it on systems you are authorized to test.',
+    settingRow('Aggressive checks', h('span', {}, 'Off by default. Aggressive checks try destructive methods (PUT/DELETE/PATCH) and inject into request bodies, which ', h('strong', { text: 'can change or delete data' }), '. Only enable on a disposable test environment.'),
+      switchEl(c.aggressive, 'Aggressive checks', () => saveScan({ aggressive: !c.aggressive }, c.aggressive ? 'Aggressive checks off.' : 'Aggressive checks on — use only on disposable environments.'))),
+    num('delayMs', 'Delay between requests (ms)', 0, 5000, 10),
+    num('maxRequests', 'Maximum requests per scan', 10, 5000, 10),
+    h('h3', { style: 'margin:16px 0 0', text: 'Checks' }),
+    ...SCAN_CHECKS.map(checkRow));
+}
+
+// ---------- Redirects & Match-replace ----------
+function transformsSection() {
+  const redirects = state.redirects || [];
+  const mr = state.matchReplace || [];
+  const saveRedirects = (list, msg) => { chrome.storage.local.set({ redirects: sanitizeTransforms(list, sanitizeRedirect) }); if (msg) toast(msg); };
+  const saveMr = (list, msg) => { chrome.storage.local.set({ matchReplace: sanitizeTransforms(list, sanitizeMatchReplace) }); if (msg) toast(msg); };
+  const redirCard = (r) => h('div', { class: 'card' },
+    h('div', { class: 'card-top' }, switchEl(r.enabled, r.name, () => saveRedirects(redirects.map((x) => x.id === r.id ? { ...x, enabled: !x.enabled } : x))),
+      h('span', { class: 'card-name', text: r.name }), r.regex ? h('span', { class: 'pill ok', text: 'regex' }) : null,
+      h('button', { class: 'btn tiny ghost', type: 'button', text: 'Delete', onclick: () => saveRedirects(redirects.filter((x) => x.id !== r.id), 'Redirect deleted.') })),
+    h('div', { class: 'prow-help mono', text: `${r.from}  →  ${r.to}${r.apiOrigin ? `  (on ${r.apiOrigin})` : ''}` }));
+  const mrCard = (r) => h('div', { class: 'card' },
+    h('div', { class: 'card-top' }, switchEl(r.enabled, r.name, () => saveMr(mr.map((x) => x.id === r.id ? { ...x, enabled: !x.enabled } : x))),
+      h('span', { class: 'card-name', text: r.name }), h('span', { class: 'pill ok', text: r.target }), r.regex ? h('span', { class: 'pill ok', text: 'regex' }) : null,
+      h('button', { class: 'btn tiny ghost', type: 'button', text: 'Delete', onclick: () => saveMr(mr.filter((x) => x.id !== r.id), 'Rule deleted.') })),
+    h('div', { class: 'prow-help mono', text: `“${r.find}”  →  “${r.replace}”${r.apiOrigin ? `  (on ${r.apiOrigin})` : ''}` }));
+  return section('transforms', 'Redirects & match-replace', 'Automatic transforms applied to intercepted requests and responses on the armed tab — no pausing. Use an API origin to scope a rule, or leave it blank to apply to any intercepted request.',
+    h('h3', { text: 'URL redirects' }),
+    redirects.length ? h('div', { class: 'cards' }, redirects.map(redirCard)) : h('p', { class: 'prow-help', text: 'No redirects yet. Point a URL (or pattern) at another target — e.g. a prod app at a staging API.' }),
+    redirectForm(saveRedirects, redirects),
+    h('h3', { style: 'margin-top:20px', text: 'Match & replace' }),
+    mr.length ? h('div', { class: 'cards' }, mr.map(mrCard)) : h('p', { class: 'prow-help', text: 'No match-replace rules yet. Find text in a request or response and replace it automatically.' }),
+    mrForm(saveMr, mr));
+}
+let redirDraft = { name: '', from: '', to: '', regex: false, apiOrigin: '' };
+function redirectForm(save, list) {
+  const f = redirDraft;
+  return h('form', { class: 'form flat', style: 'margin-top:10px', onsubmit: (e) => { e.preventDefault(); const r = sanitizeRedirect(f); if (!r) return toast('Enter both a From and a To.'); save([...list, r], 'Redirect added.'); redirDraft = { name: '', from: '', to: '', regex: false, apiOrigin: '' }; sig = ''; render(); } },
+    h('div', { class: 'two wide' }, h('label', { class: 'field' }, 'Name', h('input', { value: f.name, placeholder: 'Point app at staging API', oninput: (e) => { f.name = e.target.value; } })),
+      h('label', { class: 'field' }, 'Scope to API origin (optional)', h('input', { class: 'mono', value: f.apiOrigin, placeholder: 'https://api.example.com', oninput: (e) => { f.apiOrigin = e.target.value; } }))),
+    h('div', { class: 'two wide' }, h('label', { class: 'field' }, 'From (URL or pattern)', h('input', { class: 'mono', value: f.from, placeholder: '/api/v1/', oninput: (e) => { f.from = e.target.value; } })),
+      h('label', { class: 'field' }, 'To', h('input', { class: 'mono', value: f.to, placeholder: '/api/v2/', oninput: (e) => { f.to = e.target.value; } }))),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.regex, onchange: (e) => { f.regex = e.target.checked; } }), 'Treat From as a regular expression (To may use $1)'),
+    h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'submit', text: 'Add redirect' })));
+}
+let mrDraft = { name: '', target: 'req-body', find: '', replace: '', regex: false, apiOrigin: '' };
+function mrForm(save, list) {
+  const f = mrDraft;
+  const sel = h('select', { onchange: (e) => { f.target = e.target.value; } }, MR_TARGETS.map((t) => h('option', { value: t, text: { 'req-url': 'Request URL', 'req-header': 'Request headers', 'req-body': 'Request body', 'resp-header': 'Response headers', 'resp-body': 'Response body' }[t] })));
+  sel.value = f.target;
+  return h('form', { class: 'form flat', style: 'margin-top:10px', onsubmit: (e) => { e.preventDefault(); const r = sanitizeMatchReplace(f); if (!r) return toast('Enter the text to find.'); save([...list, r], 'Rule added.'); mrDraft = { name: '', target: 'req-body', find: '', replace: '', regex: false, apiOrigin: '' }; sig = ''; render(); } },
+    h('div', { class: 'two wide' }, h('label', { class: 'field' }, 'Name', h('input', { value: f.name, placeholder: 'Rewrite base URL', oninput: (e) => { f.name = e.target.value; } })),
+      h('label', { class: 'field' }, 'Where', sel)),
+    h('div', { class: 'two wide' }, h('label', { class: 'field' }, 'Find', h('input', { class: 'mono', value: f.find, oninput: (e) => { f.find = e.target.value; } })),
+      h('label', { class: 'field' }, 'Replace', h('input', { class: 'mono', value: f.replace, oninput: (e) => { f.replace = e.target.value; } }))),
+    h('div', { class: 'two wide' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.regex, onchange: (e) => { f.regex = e.target.checked; } }), 'Regex (Replace may use $1)'),
+      h('label', { class: 'field' }, 'Scope to API origin (optional)', h('input', { class: 'mono', value: f.apiOrigin, placeholder: 'https://api.example.com', oninput: (e) => { f.apiOrigin = e.target.value; } }))),
+    h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'submit', text: 'Add rule' })));
+}

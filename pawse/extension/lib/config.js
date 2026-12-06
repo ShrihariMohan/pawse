@@ -71,6 +71,45 @@ export function sanitizeProfile(pf, { keepId = false } = {}) {
     createdAt: Number.isFinite(pf.createdAt) ? pf.createdAt : Date.now(),
   };
 }
+export const MAX_TRANSFORMS = 100;
+import { SCAN_CHECKS } from './scan.js';
+
+export const DEFAULT_SCAN = { aggressive: false, delayMs: 120, maxRequests: 400, checks: Object.fromEntries(SCAN_CHECKS.map((c) => [c.id, c.mode === 'safe'])) };
+export function sanitizeScan(input) {
+  const out = { ...DEFAULT_SCAN, checks: { ...DEFAULT_SCAN.checks } };
+  if (!input || typeof input !== 'object') return out;
+  if (typeof input.aggressive === 'boolean') out.aggressive = input.aggressive;
+  out.delayMs = clampInt(input.delayMs, 0, 5000, DEFAULT_SCAN.delayMs);
+  out.maxRequests = clampInt(input.maxRequests, 10, 5000, DEFAULT_SCAN.maxRequests);
+  if (input.checks && typeof input.checks === 'object') for (const c of SCAN_CHECKS) if (typeof input.checks[c.id] === 'boolean') out.checks[c.id] = input.checks[c.id];
+  // Aggressive checks only run when aggressive is on.
+  if (!out.aggressive) for (const c of SCAN_CHECKS) if (c.mode === 'aggressive') out.checks[c.id] = false;
+  return out;
+}
+
+const REDIR = ['req-url'];
+export function sanitizeRedirect(r, { keepId = false } = {}) {
+  if (!r || typeof r !== 'object') return null;
+  const from = str(r.from, 2000).trim();
+  const to = str(r.to, 2000).trim();
+  if (!from || !to) return null;
+  return { id: keepId && typeof r.id === 'string' && r.id ? r.id.slice(0, 64) : crypto.randomUUID(),
+    name: str(r.name, 120).trim() || 'Redirect', enabled: r.enabled !== false, regex: r.regex === true,
+    from, to, apiOrigin: okOriginOr(r.apiOrigin), createdAt: Number.isFinite(r.createdAt) ? r.createdAt : Date.now() };
+}
+export const MR_TARGETS = ['req-url', 'req-header', 'req-body', 'resp-header', 'resp-body'];
+export function sanitizeMatchReplace(r, { keepId = false } = {}) {
+  if (!r || typeof r !== 'object') return null;
+  const find = str(r.find, 4000);
+  if (find === '') return null;
+  const target = MR_TARGETS.includes(r.target) ? r.target : 'req-body';
+  return { id: keepId && typeof r.id === 'string' && r.id ? r.id.slice(0, 64) : crypto.randomUUID(),
+    name: str(r.name, 120).trim() || 'Match & replace', enabled: r.enabled !== false, regex: r.regex === true,
+    target, find, replace: str(r.replace, 4000), apiOrigin: okOriginOr(r.apiOrigin), createdAt: Number.isFinite(r.createdAt) ? r.createdAt : Date.now() };
+}
+function okOriginOr(v) { const n = normalizeOrigin(v); return n.ok ? n.origin : ''; }
+export function sanitizeTransforms(list, fn) { return (Array.isArray(list) ? list : []).slice(0, MAX_TRANSFORMS).map((x) => fn(x, { keepId: true })).filter(Boolean); }
+
 export function sanitizeProfiles(list) {
   return (Array.isArray(list) ? list : []).slice(0, MAX_PROFILES).map((p) => sanitizeProfile(p, { keepId: true })).filter(Boolean);
 }
@@ -156,6 +195,16 @@ export function exportSettingsFile({ settings, rules, index, includeIndex = fals
   return out;
 }
 
+// Full backup of the local-config objects that aren't rules/settings/index (opt-in parts only when asked).
+export function exportExtras({ redirects, matchReplace, scan, theme }) {
+  const out = {};
+  if (Array.isArray(redirects) && redirects.length) out.redirects = sanitizeTransforms(redirects, sanitizeRedirect).map(({ id, createdAt, ...r }) => r);
+  if (Array.isArray(matchReplace) && matchReplace.length) out.matchReplace = sanitizeTransforms(matchReplace, sanitizeMatchReplace).map(({ id, createdAt, ...r }) => r);
+  if (scan) out.scan = sanitizeScan(scan);
+  if (theme) out.theme = theme;
+  return out;
+}
+
 // ---------- Import ----------
 const INDEX_FIELDS = ['method', 'apiOrigin', 'appOrigin', 'pathTemplate', 'samplePath', 'starred', 'notes', 'intercept', 'firstSeen', 'lastSeen', 'lastTested', 'tests', 'lastOutcome', 'lastStatus'];
 
@@ -212,6 +261,10 @@ export function parseImport(text) {
   if (kind === 'settings') {
     out.settings = data.settings && typeof data.settings === 'object' ? sanitizeSettings(data.settings) : null;
     if (Array.isArray(data.index)) out.index = data.index.slice(0, 1000).map(sanitizeIndexEntry).filter(Boolean);
+    if (Array.isArray(data.redirects)) out.redirects = sanitizeTransforms(data.redirects, sanitizeRedirect);
+    if (Array.isArray(data.matchReplace)) out.matchReplace = sanitizeTransforms(data.matchReplace, sanitizeMatchReplace);
+    if (data.scan) out.scan = sanitizeScan(data.scan);
+    if (data.theme) out.theme = data.theme;
   }
   return out;
 }

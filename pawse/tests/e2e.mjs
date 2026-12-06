@@ -674,6 +674,75 @@ await check('Stay armed on same-origin reload when the setting is on', async () 
 });
 
 
+
+// ---------- Phase 6: match-replace, redirect, scanner ----------
+await check('Re-arm for transform & scanner tests', async () => {
+  await page.goto(APP);
+  await sleep(150);
+  await H('arm', { tabId });
+  assert((await state()).armed, 'should be armed');
+});
+
+await check('Request match-replace rewrites the body automatically (no pause)', async () => {
+  savedRules = await baseRules();
+  await sw.evaluate((api) => chrome.storage.local.set({ matchReplace: [{ id: 'm1', enabled: true, name: 'swap sku', target: 'req-body', find: 'PAW-1', replace: 'HACKED', regex: false, apiOrigin: api }] }), API);
+  await sleep(200);
+  await resetLog();
+  const res = await run('createOrder');
+  await sleep(200);
+  assert((await state()).paused.length === 0, 'match-replace must not pause');
+  const g = (await arrivals('/api/orders'))[0];
+  assert(g && JSON.parse(g.body).sku === 'HACKED', `body not replaced: ${g && g.body}`);
+  await sw.evaluate(() => chrome.storage.local.remove('matchReplace'));
+  await sleep(150);
+});
+
+await check('Response match-replace rewrites the response the app receives', async () => {
+  await sw.evaluate((api) => chrome.storage.local.set({ matchReplace: [{ id: 'm2', enabled: true, name: 'open->closed', target: 'resp-body', find: 'open', replace: 'closed', regex: false, apiOrigin: api }] }), API);
+  await sleep(200);
+  const res = await run('getOrder');
+  assert(res.status === 200 && JSON.parse(res.body).status === 'closed', `response not replaced: ${res.body}`);
+  await sw.evaluate(() => chrome.storage.local.remove('matchReplace'));
+  await sleep(150);
+});
+
+await check('Redirect rule sends a request to another path automatically', async () => {
+  await sw.evaluate((api) => chrome.storage.local.set({ redirects: [{ id: 'r1', enabled: true, name: 'orders->search', from: '/api/orders/42', to: '/api/search?q=redirected', regex: false, apiOrigin: api }] }), API);
+  await sleep(200);
+  await resetLog();
+  const res = await run('getOrder');
+  await sleep(150);
+  const got = await arrivals();
+  assert(got.some((e) => e.path.startsWith('/api/search')), `not redirected: ${got.map((e) => e.path)}`);
+  assert(JSON.parse(res.body).query?.q === 'redirected', `page didn't get redirected response: ${res.body}`);
+  await sw.evaluate(() => chrome.storage.local.remove('redirects'));
+  await sleep(150);
+});
+
+await check('Active scanner finds an auth bypass and records progress', async () => {
+  await sw.evaluate(() => chrome.storage.local.set({ scan: { aggressive: false, delayMs: 0, maxRequests: 200, checks: { 'auth-bypass': true, 'security-headers': true, 'idor-id-fuzz': true } } }));
+  await sleep(150);
+  // /api/orders/42 GET has no auth check: dropping Authorization still returns 200 -> finding.
+  const target = { method: 'GET', url: API + '/api/orders/42', headers: [{ name: 'Authorization', value: 'Bearer admin-token' }], body: null };
+  const summary = await H('runScan', { targets: [target], checks: ['auth-bypass', 'security-headers', 'idor-id-fuzz'] });
+  assert(summary.requests > 0, 'scanner made no requests');
+  const findings = Object.values((await state()).findings);
+  assert(findings.some((f) => f.check === 'auth-removed-accepted'), 'no auth-bypass finding');
+  const st = (await state()).scanState;
+  assert(st && !st.running && st.done > 0, `scan state wrong: ${JSON.stringify(st)}`);
+  return `${summary.requests} requests, ${summary.findings} findings`;
+});
+
+await check('Scanner respects the enabled-check toggles and the request cap', async () => {
+  await sw.evaluate(() => chrome.storage.local.set({ scan: { aggressive: false, delayMs: 0, maxRequests: 2, checks: { 'auth-bypass': true } } }));
+  await sleep(150);
+  const target = { method: 'GET', url: API + '/api/orders/42', headers: [{ name: 'Authorization', value: 'Bearer admin-token' }], body: null };
+  // injection-body is aggressive and disabled -> no probes even if requested
+  const summary = await H('runScan', { targets: [target], checks: ['auth-bypass', 'injection-body'] });
+  assert(summary.requests <= 2, `cap not respected: ${summary.requests}`);
+});
+
+
 // ---------- UI screenshots of the real side panel ----------
 if (SHOTS) {
   const p = run('createOrder');

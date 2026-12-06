@@ -5,6 +5,12 @@ import { isReadOnlyHeader, isReadOnlyResponseHeader, isSensitiveHeader, isSensit
 import { headerChanges, bodyChanges } from './lib/diff.js';
 import { displayBody, prettyJson, minifyJson, queryChanges, validStatus } from './lib/body.js';
 import { DEFAULT_MOCK, sanitizeMock, sanitizeTamper, TAMPER_REQUEST_OPS, TAMPER_RESPONSE_OPS } from './lib/config.js';
+import { bootTheme } from './lib/theme.js';
+import { collectionFromSnap } from './lib/postman.js';
+import { runCodec, detect, CODECS } from './lib/decode.js';
+
+export const GITHUB_URL = 'https://github.com/ShrihariMohan/pawse';
+export const REVIEW_URL = 'https://chromewebstore.google.com/detail/pawse-interceptor/lifdjjnfnemeedpgoieohgafnhmopcmd/reviews';
 import { SNIPPET_GROUPS, SNIPPETS, snippetJsonValue, toCurl, toFetch } from './lib/snippets.js';
 import { decodeJwt, encodeJwt, findJwt, claimNotes, b64urlEncode } from './lib/jwt.js';
 import { setJsonField, leafPaths, OP_LABEL, describeAction } from './lib/tamper.js';
@@ -215,6 +221,8 @@ for (const v of VIEWS) {
 }
 $('openSettings').addEventListener('click', openSettings);
 $('openWorkspace').addEventListener('click', openWorkspace);
+$('starGithub').addEventListener('click', () => chrome.tabs.create({ url: GITHUB_URL }));
+$('rateReview').addEventListener('click', () => chrome.tabs.create({ url: REVIEW_URL }));
 document.querySelector('.views').addEventListener('keydown', (e) => {
   const order = VIEWS;
   const i = order.indexOf(ui.view);
@@ -463,9 +471,21 @@ function toolsBar(rec, d) {
   return h('div', { class: 'tools-bar' },
     resp ? null : h('button', { class: 'btn tiny ghost', type: 'button', text: 'Copy as cURL', onclick: () => copyText(toCurl(reqForCopy(), copyOpts()), 'cURL command') }),
     resp ? null : h('button', { class: 'btn tiny ghost', type: 'button', text: 'Copy as fetch', onclick: () => copyText(toFetch(reqForCopy(), copyOpts()), 'fetch call') }),
+    resp ? null : h('button', { class: 'btn tiny ghost', type: 'button', text: 'Copy as Postman', onclick: () => copyText(JSON.stringify(collectionFromSnap(snapForExport(rec, d)), null, 2), 'Postman collection') }),
+    h('button', { class: 'btn tiny ghost', type: 'button', text: 'Decode', onclick: () => openDecoder(firstDecodable(rec, d)) }),
     jwt ? h('button', { class: 'btn tiny ghost', type: 'button', text: 'Inspect JWT', onclick: () => openJwt(rec, jwt) }) : null);
 }
 function copyOpts() { return { redactAuth: ui.state?.settings?.redactCopies !== false, includeManaged: false }; }
+// A lightweight snapshot for Postman export of a request currently being edited.
+function snapForExport(rec, d) {
+  return { method: rec.method, pathTemplate: rec.pathTemplate, url: rec.url, sentHeaders: (d.headers || rec.headers).filter((x) => x.name.trim()),
+    sentBody: rec.hasBody ? d.body : null, contentType: rec.contentType, ruleName: rec.ruleName, outcome: 'captured' };
+}
+function firstDecodable(rec, d) {
+  // Suggest the first header value or body chunk that looks encoded.
+  for (const hd of (d?.headers || rec.headers || [])) if (detect(hd.value).length) return hd.value;
+  return '';
+}
 async function copyText(text, what) {
   try { await navigator.clipboard.writeText(text); toast(`Copied the ${what}.${/REDACTED/.test(text) ? ' Credentials were redacted.' : ''}`); }
   catch { const ta = h('textarea', { value: text, style: 'position:fixed;opacity:0' }); document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast(`Copied the ${what}.`); }
@@ -1149,6 +1169,27 @@ async function resign() {
 }
 for (const id of ['jwtHeader', 'jwtPayload', 'jwtSecret']) { /* bound after DOM ready below */ }
 
+// ---------- Decoder ----------
+function openDecoder(initial = '') {
+  const inEl = $('decIn'); const outEl = $('decOut');
+  inEl.value = initial || '';
+  const btns = $('decBtns'); btns.replaceChildren();
+  for (const [id, c] of Object.entries(CODECS)) {
+    btns.append(h('button', { class: 'btn tiny', type: 'button', text: `${c.label} \u2193`, title: `Decode ${c.label}`, onclick: () => { const r = runCodec(id, 'decode', inEl.value); outEl.value = r.ok ? r.value : r.error; } }));
+  }
+  for (const [id, c] of Object.entries(CODECS)) {
+    btns.append(h('button', { class: 'btn tiny ghost', type: 'button', text: `${c.label} \u2191`, title: `Encode ${c.label}`, onclick: () => { const r = runCodec(id, 'encode', inEl.value); outEl.value = r.ok ? r.value : r.error; } }));
+  }
+  const refreshDetect = () => {
+    const d = detect(inEl.value);
+    $('decDetect').replaceChildren(...(d.length ? [h('span', { class: 'claim', text: 'Detected:' }), ...d.map((x) => h('button', { class: 'claim', type: 'button', style: 'cursor:pointer', text: `${x.label} \u2192`, onclick: () => { outEl.value = x.value; } }))] : []));
+  };
+  inEl.oninput = refreshDetect;
+  refreshDetect();
+  outEl.value = '';
+  $('decodeDialog').showModal();
+}
+
 // ---------- Export dialog ----------
 const seg = $('formatSeg');
 for (const f of FORMATS) {
@@ -1253,6 +1294,8 @@ async function sendToRepeater(s) {
   toast('Opening the Repeater in the Workspace with this request.');
 }
 
+$('decCopy').addEventListener('click', () => copyText($('decOut').value, 'output'));
+bootTheme();
 connect();
 refreshPeek();
 showView('intercept');

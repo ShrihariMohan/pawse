@@ -428,3 +428,119 @@ test('OpenAPI parse, index and coverage', () => {
   assert.equal(parseOpenApi({ openapi: '3.0.0', info: {}, servers: [{ url: '/x' }], paths: { '/x': { get: {} } } }, { apiOrigin: 'https://chosen.test' }).apiOrigin, 'https://chosen.test');
   assert.equal(parseOpenApi({ foo: 1 }).ok, false);
 });
+
+// ---------- Phase 6: postman, decode, theme, scan, fuzz, new checks ----------
+import { collectionFromSnap, collectionFromIndex, requestItem } from '../extension/lib/postman.js';
+import { runCodec, detect, CODECS } from '../extension/lib/decode.js';
+import { themeVars, effectiveDark, sanitizeTheme, contrastRatio, PRESETS } from '../extension/lib/theme.js';
+import { probeRequests, interpret, SCAN_CHECKS, estimateRequests } from '../extension/lib/scan.js';
+import { fuzzRequests, markOutliers, PAYLOAD_SETS, parsePayloads } from '../extension/lib/fuzz.js';
+import { sanitizeScan, sanitizeRedirect, sanitizeMatchReplace, DEFAULT_SCAN } from '../extension/lib/config.js';
+import { bodyFindings as bodyFindings2, headerFindings as headerFindings2 } from '../extension/lib/checks.js';
+
+test('Postman collection v2.1 from a snapshot', () => {
+  const snap = { method: 'POST', pathTemplate: '/api/orders', url: 'https://api.test/api/orders?x=1', sentHeaders: [{ name: 'Authorization', value: '[redacted, 5 chars]' }, { name: 'Content-Type', value: 'application/json' }],
+    sentBody: '{"a":1}', contentType: 'application/json', status: 201, statusText: 'Created', stage: 'response', responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], sentResponseBody: '{"id":1}', outcome: 'response-edited', ruleName: 'Orders' };
+  const col = collectionFromSnap(snap);
+  assert.match(col.info.schema, /v2\.1\.0/);
+  const item = col.item[0];
+  assert.equal(item.request.method, 'POST');
+  assert.equal(item.request.url.raw, 'https://api.test/api/orders?x=1');
+  assert.deepEqual(item.request.url.query, [{ key: 'x', value: '1' }]);
+  assert.equal(item.request.body.raw, '{"a":1}');
+  assert.equal(item.response[0].code, 201);
+  assert.equal(item.response[0].body, '{"id":1}');
+  assert.match(JSON.stringify(item), /redacted/);
+  const idx = collectionFromIndex([{ method: 'GET', apiOrigin: 'https://api.test', pathTemplate: '/api/x', samplePath: '/api/x', notes: 'n' }]);
+  assert.equal(idx.item[0].request.method, 'GET');
+});
+
+test('decoders encode/decode and auto-detect', () => {
+  assert.equal(runCodec('base64', 'encode', 'hi there').value, 'aGkgdGhlcmU=');
+  assert.equal(runCodec('base64', 'decode', 'aGkgdGhlcmU=').value, 'hi there');
+  assert.equal(runCodec('url', 'decode', 'a%20b%2Bc').value, 'a b+c');
+  assert.equal(runCodec('hex', 'encode', 'AB').value, '4142');
+  assert.equal(runCodec('hex', 'decode', '4142').value, 'AB');
+  assert.equal(runCodec('hex', 'decode', 'zz').ok, false);
+  const d = detect('aGVsbG8gd29ybGQ=');
+  assert.ok(d.some((x) => x.codec === 'base64' && x.value === 'hello world'));
+  assert.deepEqual(detect(''), []);
+  assert.equal(runCodec('unicode', 'decode', '\\u0041\\u0042').value, 'AB');
+});
+
+test('theme vars, mode and contrast', () => {
+  assert.equal(sanitizeTheme({ mode: 'dark', primary: '#ABCDEF' }).primary, '#abcdef');
+  assert.equal(sanitizeTheme({ mode: 'nope', primary: 'red' }).mode, 'system');
+  const light = themeVars({ primary: '#17936d', secondary: '#2f7dd1' }, false);
+  assert.match(light['--mint'], /^#[0-9a-f]{6}$/);
+  assert.equal(light['--focus'], '#2f7dd1');
+  const dark = themeVars({ primary: '#17936d', secondary: '#2f7dd1' }, true);
+  assert.notEqual(dark['--mint'], light['--mint'], 'dark accent differs from light');
+  assert.ok(contrastRatio('#ffffff', '#000000') > 20);
+  assert.equal(effectiveDark({ mode: 'dark' }), true);
+  assert.equal(effectiveDark({ mode: 'light' }), false);
+  assert.ok(PRESETS.length >= 5);
+});
+
+test('scan probes and interpretation', () => {
+  const base = { method: 'GET', url: 'https://api.test/api/orders/42?q=a', headers: [{ name: 'Authorization', value: 'Bearer x' }], body: null };
+  const authProbes = probeRequests('auth-bypass', base);
+  assert.equal(authProbes.length, 1);
+  assert.ok(!authProbes[0].request.headers.some((h) => /authorization/i.test(h.name)), 'auth stripped');
+  assert.deepEqual(interpret('auth-bypass', base, null, [{ probe: authProbes[0], result: { ok: true, status: 200, bodyLength: 10 } }]).map((f) => f.check), ['auth-removed-accepted']);
+  assert.deepEqual(interpret('auth-bypass', base, null, [{ probe: authProbes[0], result: { ok: true, status: 401, bodyLength: 5 } }]), []);
+  const idProbes = probeRequests('idor-id-fuzz', base);
+  assert.ok(idProbes.length >= 2 && idProbes.every((p) => /\/api\/orders\/\d+/.test(p.request.url)));
+  const q = probeRequests('injection-query', base);
+  assert.ok(q.length && q[0].request.url.includes('q='));
+  const sqlFind = interpret('injection-query', base, { body: 'ok' }, [{ probe: { ...q[0], inj: 'sql' }, result: { ok: true, status: 500, body: 'You have an error in your SQL syntax' } }]);
+  assert.equal(sqlFind[0].check, 'sql-error');
+  // POST auth-bypass only under aggressive write check
+  const post = { ...base, method: 'POST' };
+  assert.equal(probeRequests('auth-bypass', post).length, 0, 'safe auth-bypass skips non-GET');
+  assert.equal(probeRequests('auth-bypass-write', post).length, 1);
+  assert.equal(probeRequests('method-tamper-write', base, { aggressive: false }).length, 0);
+  assert.ok(probeRequests('method-tamper-write', base, { aggressive: true }).length >= 1);
+  assert.ok(estimateRequests(['security-headers', 'auth-bypass'], [base], false) >= 2);
+  assert.equal(SCAN_CHECKS.filter((c) => c.mode === 'aggressive').length >= 2, true);
+});
+
+test('fuzzer expands payloads over an insertion point', () => {
+  const base = { method: 'GET', url: 'https://api.test/x?id=1', headers: [{ name: 'X-Test', value: 'a' }], body: '{"name":"x"}' };
+  const q = fuzzRequests(base, { location: 'query', name: 'id' }, ['1', '2', '3']);
+  assert.equal(q.length, 3);
+  assert.ok(q[1].request.url.includes('id=2'));
+  const h = fuzzRequests(base, { location: 'header', name: 'X-Test' }, ['p']);
+  assert.equal(h[0].request.headers.find((x) => x.name === 'X-Test').value, 'p');
+  const j = fuzzRequests(base, { location: 'json', name: '$.name' }, ['admin']);
+  assert.match(j[0].request.body, /"name":"admin"/);
+  const marked = markOutliers([{ ok: true, status: 200, bodyLength: 100 }, { ok: true, status: 200, bodyLength: 100 }, { ok: true, status: 403, bodyLength: 20 }]);
+  assert.equal(marked[2].outlier, true);
+  assert.ok(PAYLOAD_SETS.sqli.list.length);
+  assert.equal(parsePayloads('a\nb\n').length, 3);
+});
+
+test('scan/redirect/match-replace config sanitation', () => {
+  const sc = sanitizeScan({ aggressive: false, checks: { 'auth-bypass-write': true, 'auth-bypass': false }, delayMs: 99999, maxRequests: 1 });
+  assert.equal(sc.checks['auth-bypass-write'], false, 'aggressive check off when aggressive is off');
+  assert.equal(sc.checks['auth-bypass'], false);
+  assert.equal(sc.delayMs, 5000);
+  assert.equal(sc.maxRequests, 10);
+  assert.equal(sanitizeScan({ aggressive: true, checks: { 'auth-bypass-write': true } }).checks['auth-bypass-write'], true);
+  assert.equal(sanitizeRedirect({ from: '', to: 'x' }), null);
+  assert.equal(sanitizeRedirect({ from: 'a', to: 'b', apiOrigin: 'https://A.test' }).apiOrigin, 'https://a.test');
+  assert.equal(sanitizeMatchReplace({ find: '', target: 'req-body' }), null);
+  assert.equal(sanitizeMatchReplace({ find: 'x', replace: 'y', target: 'bad' }).target, 'req-body');
+  assert.equal(Object.keys(DEFAULT_SCAN.checks).length, SCAN_CHECKS.length);
+});
+
+test('added passive checks: secrets, clickjacking, token-in-url, graphql, pii', () => {
+  assert.equal(bodyFindings2({ body: '{"k":"AKIAIOSFODNN7EXAMPLE"}' })[0].check, 'secret-in-response');
+  assert.ok(bodyFindings2({ body: '-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----' }).some((f) => f.check === 'private-key'));
+  assert.ok(bodyFindings2({ body: '{"__schema":{"types":[1]}}' }).some((f) => f.check === 'graphql-introspection'));
+  const pii = bodyFindings2({ body: JSON.stringify({ users: ['a@b.com', 'c@d.com', 'e@f.com', 'g@h.com', 'i@j.com'] }) });
+  assert.ok(pii.some((f) => f.check === 'pii-in-response'));
+  const hf = headerFindings2({ url: 'https://api.test/x?token=abcdef123', status: 200, headers: { 'content-type': 'text/html' } });
+  assert.ok(hf.some((f) => f.check === 'token-in-url'));
+  assert.ok(hf.some((f) => f.check === 'no-clickjacking'));
+});

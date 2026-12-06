@@ -6,8 +6,10 @@ import { headersToList, getHeader, sameHeaders, isTextualContentType, redactHead
 import { headerChanges, bodyChanges } from './lib/diff.js';
 import { outgoingBody, parseQuery, sameQuery, withQuery, queryChanges, statusPhrase, validStatus } from './lib/body.js';
 import { headerFindings, cookieFindings, bodyFindings, editFindings, splitSetCookie, findingId } from './lib/checks.js';
-import { DEFAULT_SETTINGS, sanitizeSettings, sanitizeMock, sanitizeTamper, sanitizeProfile, sanitizeProfiles, MAX_PROFILES, mergeIndex, MAX_HISTORY } from './lib/config.js';
+import { DEFAULT_SETTINGS, sanitizeSettings, sanitizeMock, sanitizeTamper, sanitizeProfile, sanitizeProfiles, MAX_PROFILES, mergeIndex, MAX_HISTORY, sanitizeScan, DEFAULT_SCAN, sanitizeTransforms, sanitizeRedirect, sanitizeMatchReplace } from './lib/config.js';
 import { applyTamper } from './lib/tamper.js';
+import { probeRequests, interpret, estimateRequests } from './lib/scan.js';
+import { cookieFindings as cookieChecks, bodyFindings as bodyChecks, headerFindings as headerChecks, splitSetCookie as splitSC } from './lib/checks.js';
 import { endpointsToIndex } from './lib/openapi.js';
 
 const PROTOCOL = '1.3';
@@ -37,6 +39,10 @@ const S = {
   originProbe: new Map(), // networkId -> snapshot, for requests sent with an edited Origin
   findings: {}, // passive security findings, metadata only
   profiles: [], // auth profiles (header overrides) for Replay as another identity
+  redirects: [], // URL redirect rules (auto-applied)
+  matchReplace: [], // find/replace rules on requests/responses (auto-applied)
+  scan: { ...DEFAULT_SCAN }, // active-scanner config
+  scanState: null, // { running, done, total, findings, cancel }
   history: [], // opt-in saved history (Settings > Save request history), redacted snapshots
   historyRev: 0,
   timers: new Map(),
@@ -45,12 +51,15 @@ const S = {
 
 // ---------- Startup ----------
 const ready = (async () => {
-  const local = await chrome.storage.local.get(['rules', 'settings', 'index', 'interceptOn', 'findings', 'history', 'profiles']);
+  const local = await chrome.storage.local.get(['rules', 'settings', 'index', 'interceptOn', 'findings', 'history', 'profiles', 'redirects', 'matchReplace', 'scan']);
   S.rules = local.rules || [];
   S.settings = sanitizeSettings({ ...DEFAULT_SETTINGS, ...(local.settings || {}) });
   S.index = local.index || {};
   S.findings = local.findings || {};
   S.profiles = sanitizeProfiles(local.profiles || []);
+  S.redirects = sanitizeTransforms(local.redirects || [], sanitizeRedirect);
+  S.matchReplace = sanitizeTransforms(local.matchReplace || [], sanitizeMatchReplace);
+  S.scan = sanitizeScan(local.scan || {});
   S.history = S.settings.keepHistory ? local.history || [] : [];
   S.interceptOn = local.interceptOn !== false;
   const sess = await chrome.storage.session.get(['completed', 'armedTabId']);
@@ -75,6 +84,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   let repattern = false;
   if (changes.rules) { S.rules = changes.rules.newValue || []; S.misses = []; repattern = true; }
   if (changes.profiles) S.profiles = sanitizeProfiles(changes.profiles.newValue || []);
+  if (changes.redirects) { S.redirects = sanitizeTransforms(changes.redirects.newValue || [], sanitizeRedirect); repattern = true; }
+  if (changes.matchReplace) { S.matchReplace = sanitizeTransforms(changes.matchReplace.newValue || [], sanitizeMatchReplace); repattern = true; }
+  if (changes.scan) S.scan = sanitizeScan(changes.scan.newValue || {});
   if (changes.settings) {
     S.settings = sanitizeSettings({ ...DEFAULT_SETTINGS, ...(changes.settings.newValue || {}) });
     repattern = true;
@@ -112,6 +124,20 @@ function rulesForApp(origin) {
   return S.rules.filter((r) => r.enabled && r.appOrigin === origin);
 }
 
+function enabledTransforms() {
+  return { redirects: S.redirects.filter((r) => r.enabled), mr: S.matchReplace.filter((r) => r.enabled) };
+}
+// Origins to intercept for auto-transforms. Empty apiOrigin means "any request on the armed tab".
+function transformOrigins(kind) {
+  const { redirects, mr } = enabledTransforms();
+  const req = [...redirects, ...mr.filter((r) => r.target.startsWith('req-'))];
+  const resp = mr.filter((r) => r.target.startsWith('resp-'));
+  const list = kind === 'response' ? resp : req;
+  if (!list.length) return { any: false, origins: [] };
+  if (list.some((r) => !r.apiOrigin)) return { any: true, origins: [] };
+  return { any: false, origins: [...new Set(list.map((r) => r.apiOrigin))] };
+}
+
 function activeApiOrigins() {
   if (!S.armed) return [];
   return [...new Set(rulesForApp(S.armed.origin).map((r) => r.apiOrigin))];
@@ -147,6 +173,13 @@ function applyPatterns() {
           patterns.push({ urlPattern: `${o}/*`, requestStage: 'Response' });
         }
       }
+      // Auto-transforms (redirects / match-replace) need their requests intercepted too.
+      const tReq = transformOrigins('request');
+      if (tReq.any) patterns.push({ urlPattern: '*', requestStage: 'Request' });
+      else for (const o of tReq.origins) patterns.push({ urlPattern: `${o}/*`, requestStage: 'Request' });
+      const tResp = transformOrigins('response');
+      if (tResp.any) patterns.push({ urlPattern: '*', requestStage: 'Response' });
+      else for (const o of tResp.origins) patterns.push({ urlPattern: `${o}/*`, requestStage: 'Response' });
     }
     // While an edited request may still redirect, watch every hop so out-of-scope ones can be blocked.
     if (S.watch.size) patterns.push({ urlPattern: '*', requestStage: 'Request' });
@@ -514,6 +547,59 @@ function unwatch(networkId) {
   if (S.watch.delete(networkId)) applyPatterns();
 }
 
+function matchesOrigin(rule, origin) { return !rule.apiOrigin || rule.apiOrigin === origin; }
+function doReplace(text, rule) {
+  if (text == null) return text;
+  try {
+    if (rule.regex) return String(text).replace(new RegExp(rule.find, 'g'), rule.replace);
+    return String(text).split(rule.find).join(rule.replace);
+  } catch { return text; }
+}
+// Computes redirect + request match-replace for a request. Returns { url, headers, body, changed, applied, body Needed }.
+function computeRequestTransform(method, url, request) {
+  const origin = safeOrigin(url);
+  const { redirects, mr } = enabledTransforms();
+  const reqMr = mr.filter((r) => r.target.startsWith('req-') && matchesOrigin(r, origin));
+  const redir = redirects.filter((r) => matchesOrigin(r, origin));
+  if (!reqMr.length && !redir.length) return null;
+  let newUrl = url;
+  const applied = [];
+  for (const r of redir) {
+    let next = newUrl;
+    try { next = r.regex ? newUrl.replace(new RegExp(r.from), r.to) : (newUrl.includes(r.from) ? newUrl.split(r.from).join(r.to) : newUrl); } catch { next = newUrl; }
+    if (next !== newUrl && safeOrigin(next)) { newUrl = next; applied.push(`Redirect: ${r.name}`); }
+  }
+  for (const r of reqMr.filter((x) => x.target === 'req-url')) { const n = doReplace(newUrl, r); if (n !== newUrl) { newUrl = n; applied.push(r.name); } }
+  // Headers
+  let headers = headersToList(request.headers);
+  for (const r of reqMr.filter((x) => x.target === 'req-header')) {
+    let touched = false;
+    headers = headers.map((h) => { const nv = doReplace(h.value, r); const nn = doReplace(h.name, r); if (nv !== h.value || nn !== h.name) touched = true; return { name: nn, value: nv }; });
+    if (touched) applied.push(r.name);
+  }
+  // Body (only decode if a req-body rule exists and there is a body)
+  const bodyMr = reqMr.filter((x) => x.target === 'req-body');
+  let body = null; let hadBody = false;
+  if (bodyMr.length && request.hasPostData) {
+    if (request.postDataEntries?.length) { const d = decodeEntries(request.postDataEntries); if (d.ok) { body = d.text; hadBody = true; } }
+    else if (typeof request.postData === 'string') { body = request.postData; hadBody = true; }
+    if (hadBody) for (const r of bodyMr) { const n = doReplace(body, r); if (n !== body) { body = n; applied.push(r.name); } }
+  }
+  const changed = applied.length > 0;
+  return { url: newUrl, headers, body: hadBody ? body : null, hadBody, changed, applied, redirectedTo: newUrl !== url ? newUrl : null };
+}
+async function applyRequestTransform(requestId, networkId, method, request, t) {
+  const params = { requestId };
+  const origHeaders = headersToList(request.headers);
+  if (!sameHeaders(origHeaders, t.headers)) params.headers = t.headers.filter((h) => h.name.toLowerCase() !== 'content-length').map((h) => ({ name: h.name.trim(), value: h.value }));
+  if (t.hadBody && t.body != null) params.postData = b64utf8(t.body);
+  if (t.url !== request.url) params.url = t.url;
+  try { await send('Fetch.continueRequest', params); }
+  catch { await send('Fetch.continueRequest', { requestId }).catch(() => {}); }
+  notice({ kind: 'info', text: `Applied ${t.applied.join(', ')}${t.redirectedTo ? ` → ${safeOrigin(t.redirectedTo)}` : ''}.` });
+  broadcast();
+}
+
 async function onPaused(p) {
   if (p.responseStatusCode !== undefined || p.responseErrorReason) return onResponsePaused(p);
   const { requestId, request, networkId } = p;
@@ -576,6 +662,11 @@ async function onPaused(p) {
         ],
       }).catch(cont);
     }
+  }
+  // Auto-transforms: redirects and request match-replace. They forward automatically (no pause).
+  if (!preflight) {
+    const t = computeRequestTransform(method, url, request);
+    if (t && t.changed) return applyRequestTransform(requestId, networkId, method, request, t);
   }
   const rule = S.rules.find((r) => (!preflight || r.method === 'OPTIONS') && (r.mode === 'mock' || r.mode === 'tamper' || r.stage !== 'response') && ruleMatches(r, S.armed.origin, method, url));
   if (!rule) return cont();
@@ -736,6 +827,29 @@ async function autoTamperResponse(p, rule) {
   broadcast();
 }
 
+async function applyResponseMatchReplace(p, rules) {
+  const { requestId, networkId } = p;
+  const respHeaders = (p.responseHeaders || []).map((h) => ({ name: h.name, value: String(h.value) }));
+  const ct = getHeader(respHeaders, 'content-type');
+  // Can only rewrite a textual response (we have to re-send the whole body when fulfilling).
+  if (/text\/event-stream/i.test(ct) || (ct && !isTextualContentType(ct))) return false;
+  const headerRules = rules.filter((r) => r.target === 'resp-header');
+  const bodyRules = rules.filter((r) => r.target === 'resp-body');
+  let body = '';
+  try { const r = await send('Fetch.getResponseBody', { requestId }); body = r.base64Encoded ? (decodeEntries([{ bytes: r.body }]).text || '') : r.body; } catch { return false; }
+  let touched = false;
+  let headers = respHeaders;
+  if (headerRules.length) headers = headers.map((h) => { let v = h.value, n = h.name; for (const r of headerRules) { const nv = doReplace(v, r); const nn = doReplace(n, r); if (nv !== v || nn !== n) touched = true; v = nv; n = nn; } return { name: n, value: v }; });
+  for (const r of bodyRules) { const n = doReplace(body, r); if (n !== body) { body = n; touched = true; } }
+  if (!touched) return false;
+  try {
+    if (networkId != null) S.fulfilled.add(networkId);
+    await send('Fetch.fulfillRequest', { requestId, responseCode: p.responseStatusCode, responsePhrase: p.responseStatusText || statusPhrase(p.responseStatusCode),
+      responseHeaders: stripResponseFraming(headers).map((h) => ({ name: h.name.trim(), value: h.value })), body: b64utf8(body) });
+    return true;
+  } catch { return false; }
+}
+
 async function onResponsePaused(p) {
   const { requestId, request, networkId } = p;
   const cont = () => send('Fetch.continueRequest', { requestId }).catch(() => {});
@@ -753,6 +867,9 @@ async function onResponsePaused(p) {
     if (r) return autoTamperResponse(p, r);
     return cont();
   }
+  // Response match-replace rules auto-apply (no pause).
+  const respMr = enabledTransforms().mr.filter((r) => r.target.startsWith('resp-') && matchesOrigin(r, apiOrigin));
+  if (respMr.length) { const done = await applyResponseMatchReplace(p, respMr); if (done) return; }
   const rule = caught
     ? S.rules.find((r) => ruleMatches(r, S.armed.origin, method, url)) || { id: null, name: 'Caught from a paused request' }
     : S.rules.find((r) => r.mode === 'pause' && (r.stage === 'response' || r.stage === 'both') && ruleMatches(r, S.armed.origin, method, url));
@@ -944,6 +1061,10 @@ function publicState() {
     index: S.index,
     findings: S.findings,
     profiles: S.profiles.map((p) => ({ ...p, headers: p.headers.map((h) => ({ name: h.name, hasValue: !!h.value })) })),
+    redirects: S.redirects,
+    matchReplace: S.matchReplace,
+    scan: S.scan,
+    scanState: S.scanState,
     historyCount: S.history.length,
     historyRev: S.historyRev,
     activeApiOrigins: activeApiOrigins(),
@@ -959,6 +1080,73 @@ function broadcast() {
     for (const p of S.ports) { try { p.postMessage(msg); } catch { /* closed */ } }
     updateBadge();
   }, 16);
+}
+
+// ---------- Active scanner ----------
+// Runs the enabled checks against the given base requests by replaying probes in the armed tab.
+// Heuristic and request-based; only runs on an explicit Run, only against the armed origin.
+async function runScan(targets, checkIds) {
+  if (!S.armed) throw new Error('Arm the tab you are testing, then run a scan.');
+  if (S.scanState?.running) throw new Error('A scan is already running.');
+  const cfg = sanitizeScan(S.scan);
+  const checks = (checkIds || []).filter((id) => cfg.checks[id]);
+  const bases = (targets || []).filter((t) => t && t.url && safeOrigin(t.url));
+  if (!checks.length || !bases.length) throw new Error('Pick at least one target and one enabled check.');
+  const total = Math.min(cfg.maxRequests, estimateRequests(checks, bases, cfg.aggressive) + bases.length);
+  S.scanState = { running: true, done: 0, total, findings: 0, cancel: false, startedAt: Date.now() };
+  broadcast();
+  const delay = () => new Promise((r) => setTimeout(r, cfg.delayMs));
+  let findingCount = 0;
+  const addScanFindings = (list, ep) => { if (list.length) { addFindings(list.map((f) => ({ ...f })), ep); findingCount += list.length; S.scanState.findings = findingCount; } };
+  try {
+    for (const base of bases) {
+      if (S.scanState.cancel || !S.armed) break;
+      const ep = endpointOf(base.method || 'GET', base.url);
+      const baseline = await replayRequest({ ...base, headers: base.headers || [] }, null).catch(() => null);
+      S.scanState.done++; broadcast(); await delay();
+      for (const checkId of checks) {
+        if (S.scanState.cancel || S.scanState.done >= cfg.maxRequests) break;
+        if (checkId === 'security-headers') {
+          if (baseline && baseline.ok) {
+            const reqAuth = (base.headers || []).some((h) => /^authorization$/i.test(h.name));
+            addScanFindings([...headerChecks({ url: base.url, status: baseline.status, headers: baseline.headers, requestHadAuth: reqAuth }),
+              ...cookieChecks({ url: base.url, setCookies: splitSC(baseline.headers) }), ...bodyChecks({ body: baseline.body, contentType: '' })], ep);
+          }
+          continue;
+        }
+        if (checkId === 'cors-reflect') {
+          const probe = { ...base, headers: [...(base.headers || []).filter((h) => !/^origin$/i.test(h.name)), { name: 'Origin', value: 'https://pawse-scan.example' }] };
+          const r = await replayRequest(probe, null).catch(() => null);
+          S.scanState.done++; broadcast(); await delay();
+          const acao = (r?.headers || []).find((h) => h.name.toLowerCase() === 'access-control-allow-origin')?.value;
+          if (acao === 'https://pawse-scan.example') addScanFindings([{ check: 'cors-reflected-origin', severity: 'high', title: 'CORS reflects an arbitrary Origin', detail: `${base.method} ${ep.pathTemplate} reflected a foreign Origin in Access-Control-Allow-Origin. A page on that origin could read the response.`, subject: 'origin' }], ep);
+          continue;
+        }
+        if (checkId === 'verbose-errors') {
+          const probe = { ...base, url: base.url + (base.url.includes('?') ? '&' : '?') + 'pawse[=%ff', body: base.body };
+          const r = await replayRequest(probe, null).catch(() => null);
+          S.scanState.done++; broadcast(); await delay();
+          if (r && r.ok) addScanFindings(bodyChecks({ body: r.body, contentType: '' }).filter((f) => f.check === 'stack-trace' || f.check === 'sql-error'), ep);
+          continue;
+        }
+        const probes = probeRequests(checkId, base, { aggressive: cfg.aggressive });
+        const results = [];
+        for (const probe of probes) {
+          if (S.scanState.cancel || S.scanState.done >= cfg.maxRequests) break;
+          const result = await replayRequest(probe.request, null).catch((e) => ({ ok: false, error: e.message }));
+          results.push({ probe, result });
+          S.scanState.done++; broadcast(); await delay();
+        }
+        addScanFindings(interpret(checkId, base, baseline, results, { aggressive: cfg.aggressive }), ep);
+      }
+    }
+  } finally {
+    const summary = { requests: S.scanState.done, findings: findingCount, targets: bases.length, canceled: S.scanState.cancel };
+    S.scanState = { ...S.scanState, running: false, endedAt: Date.now() };
+    broadcast();
+    notice({ kind: 'info', text: `Scan ${summary.canceled ? 'stopped' : 'finished'}: ${summary.requests} requests, ${summary.findings} finding${summary.findings === 1 ? '' : 's'}.` });
+    return summary;
+  }
 }
 
 // Runs a fetch inside the armed tab's page and returns the response. The marker header keeps
@@ -1084,6 +1272,8 @@ const handlers = {
     for (const pid of profileIds && profileIds.length ? profileIds : [null]) out.push(await replayRequest(request, pid));
     return out;
   },
+  runScan: async ({ targets, checks }) => runScan(targets, checks),
+  scanCancel: async () => { if (S.scanState?.running) S.scanState.cancel = true; return { ok: true }; },
   captureScreenshot: async () => {
     if (!S.armed) throw new Error('Arm a tab first, then capture.');
     const r = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });

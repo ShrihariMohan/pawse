@@ -21,6 +21,14 @@ export const CHECKS = {
   'auth-cacheable': { severity: 'low', title: 'Authenticated response may be cached' },
   'version-disclosure': { severity: 'info', title: 'Server software version disclosed' },
   'jwt-in-body': { severity: 'info', title: 'JWT in a response body' },
+  // Added checks
+  'secret-in-response': { severity: 'high', title: 'API key or secret in a response' },
+  'private-key': { severity: 'high', title: 'Private key in a response' },
+  'token-in-url': { severity: 'medium', title: 'Credential in the URL or query string' },
+  'pii-in-response': { severity: 'medium', title: 'Personal data (PII) in a response' },
+  'graphql-introspection': { severity: 'medium', title: 'GraphQL introspection enabled' },
+  'no-clickjacking': { severity: 'low', title: 'No clickjacking protection' },
+  'debug-enabled': { severity: 'low', title: 'Debug or verbose mode enabled' },
 };
 
 function finding(check, detail, subject = '') {
@@ -52,6 +60,22 @@ export function headerFindings({ url, status, headers, requestHadAuth = false, s
     out.push(finding('no-nosniff', `The ${ct.split(';')[0]} response has no X-Content-Type-Options: nosniff header.`));
   }
   if (https && !h.has('strict-transport-security')) out.push(finding('no-hsts', 'The HTTPS response has no Strict-Transport-Security header.'));
+  // Clickjacking: HTML responses with neither X-Frame-Options nor a CSP frame-ancestors directive.
+  if (/text\/html/i.test(ct) && !h.has('x-frame-options') && !/frame-ancestors/i.test(h.get('content-security-policy') || '')) {
+    out.push(finding('no-clickjacking', 'The HTML response has no X-Frame-Options and no CSP frame-ancestors directive, so it can be framed.'));
+  }
+  // A credential carried in the URL or query string (it lands in logs, history and Referer).
+  try {
+    const u = new URL(url);
+    for (const [k, v] of u.searchParams) {
+      if (/(^|[._-])(token|access_token|api[_-]?key|apikey|auth|password|secret|sig|signature|session|jwt)($|[._-])/i.test(k) && String(v).length >= 6) {
+        out.push(finding('token-in-url', `The query parameter "${k}" looks like a credential. Credentials in URLs end up in server logs, browser history and the Referer header.`, k));
+        break;
+      }
+    }
+  } catch { /* ignore */ }
+  // Debug/verbose signals in headers.
+  for (const [k] of h) if (/^x-debug|^x-powered-by-debug/.test(k)) { out.push(finding('debug-enabled', `The response sets a debug header (${k}).`, k)); break; }
   if (requestHadAuth && status >= 200 && status < 300) {
     const cc = (h.get('cache-control') || '').toLowerCase();
     if (!/no-store|private/.test(cc)) out.push(finding('auth-cacheable', `The request carried Authorization, but Cache-Control is ${cc ? `"${cc}"` : 'missing'}. Shared caches may store the response.`));
@@ -137,6 +161,28 @@ export function bodyFindings({ body }) {
   }
   if (cards.size) out.push(finding('card-number', `Found ${cards.size === 1 ? 'a Luhn-valid card number' : `${cards.size} Luhn-valid card numbers`} (BIN and last four: ${[...cards].join(', ')}). Full PANs should never reach the browser.`));
   if (/eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}/.test(text)) out.push(finding('jwt-in-body', 'The response body contains a JSON Web Token. Check it is meant to reach the browser.'));
+  // Private keys.
+  if (/-----BEGIN (RSA |EC |OPENSSH |PGP |DSA )?PRIVATE KEY-----/.test(text)) out.push(finding('private-key', 'The response body contains a PEM private key block. Private keys must never reach the browser.'));
+  // Known secret/key formats.
+  const secretPatterns = [
+    [/AKIA[0-9A-Z]{16}/, 'an AWS access key id'],
+    [/\bASIA[0-9A-Z]{16}\b/, 'an AWS temporary key id'],
+    [/AIza[0-9A-Za-z_\-]{35}/, 'a Google API key'],
+    [/\bxox[baprs]-[0-9A-Za-z-]{10,}/, 'a Slack token'],
+    [/\bgh[pousr]_[0-9A-Za-z]{36}\b/, 'a GitHub token'],
+    [/\bsk_live_[0-9A-Za-z]{16,}/, 'a Stripe live secret key'],
+    [/\bsk-[A-Za-z0-9]{20,}/, 'an API secret key'],
+    [/-----BEGIN PRIVATE KEY-----/, 'a private key'],
+  ];
+  for (const [re, what] of secretPatterns) { if (re.test(text)) { out.push(finding('secret-in-response', `The response body appears to contain ${what}. Secrets should never be returned to the browser.`)); break; } }
+  // GraphQL introspection: a successful __schema response.
+  if (/"__schema"\s*:/.test(text) && /"types"\s*:/.test(text)) out.push(finding('graphql-introspection', 'The response exposes a GraphQL __schema (introspection). Consider disabling introspection in production.'));
+  // Verbose debug payloads.
+  if (/"(stack|stacktrace|exception|debug|trace)"\s*:/i.test(text) || /\bDEBUG\b.*\btrue\b/.test(text)) out.push(finding('debug-enabled', 'The response body includes a stack, exception or debug field. Verbose errors can leak internals.'));
+  // PII: emails plus a national-id/phone-ish pattern, as a soft signal.
+  const emails = (text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []);
+  const ssns = (text.match(/\b\d{3}-\d{2}-\d{4}\b/g) || []);
+  if (emails.length >= 5 || ssns.length) out.push(finding('pii-in-response', `The response contains ${emails.length >= 5 ? emails.length + ' email addresses' : ''}${emails.length >= 5 && ssns.length ? ' and ' : ''}${ssns.length ? ssns.length + ' SSN-like values' : ''}. Confirm this data is meant to be exposed and is properly authorized.`));
   return out;
 }
 

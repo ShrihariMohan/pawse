@@ -127,3 +127,9 @@ ul.checks li::before { content: "✓"; position: absolute; left: 0; top: 7px; co
 .post-card p { margin: 0; font-size: .93rem; }
 .post-meta { color: var(--ink-3); font-size: .85rem; margin: 0 0 18px; }
 .tool-note { font-size: .82rem; color: var(--ink-3); border-top: 1px solid var(--line); margin-top: 32px; padding-top: 14px; }
+
+/* GitHub star button in the nav */
+.ghlink { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-weight: 600; font-size: .95rem; border: 1px solid var(--line); border-radius: var(--r-md); padding: 7px 12px; }
+.ghlink:hover { color: var(--ink); border-color: var(--ink-3); text-decoration: none; }
+.ghlink svg { opacity: .85; }
+@media (max-width: 760px) { .ghlink span { display: none; } }

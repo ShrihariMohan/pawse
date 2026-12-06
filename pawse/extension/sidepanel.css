@@ -42,6 +42,20 @@
   }
 }
 
+/* Explicit theme mode overrides the system preference (set by lib/theme.js on <html>). */
+html[data-theme="light"] {
+  --ink: #1c2733; --ink-2: #4f5e6d; --ink-3: #7d8b99; --line: #d9e1e8;
+  --canvas: #f3f6f8; --surface: #ffffff; --sunken: #eef2f5;
+  --mint: #17936d; --mint-ink: #0f6e51; --mint-soft: #dcf4ea; --mint-dot: #2fc495;
+  --red: #c4362c; --red-soft: #fbe7e5; --amber: #9a6200; --amber-soft: #fbefd6; --focus: #2f7dd1;
+}
+html[data-theme="dark"] {
+  --ink: #e2e8ee; --ink-2: #a9b6c2; --ink-3: #7f8d9a; --line: #2c3743;
+  --canvas: #12181e; --surface: #19212a; --sunken: #141b22;
+  --mint: #4fd1a5; --mint-ink: #7fe0bf; --mint-soft: #133a2e; --mint-dot: #4fd1a5;
+  --red: #f0736a; --red-soft: #3a1c1a; --amber: #e9b45c; --amber-soft: #352914; --focus: #74b0ef;
+}
+
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
