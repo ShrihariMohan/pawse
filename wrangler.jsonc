@@ -1,0 +1,10 @@
+{
+  // Cloudflare Workers settings for the website. The extension doesn't use this file.
+  "name": "pawse",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./pawse/site"
+  },
+  // Lets `wrangler preview` build a separate copy of the site for each branch.
+  "previews": {}
+}
