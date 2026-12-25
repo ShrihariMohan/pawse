@@ -4,8 +4,8 @@ Audited 2026-12-25 at commit `3413b39`. The findings below describe that commit.
 
 **Status, later the same day:** fixed on the local branch `commercial-readiness`, not pushed or deployed:
 
-- P0-1 to P0-5, P1-6, P1-9, P2-2, and the placeholders in the store text.
-- Most of P1-1 (the shared body redaction) and the export half of P1-2. Still open: secrets in Copy as cURL and fetch, in the changes view, and in URLs kept in saved history.
+- P0-1 to P0-5, P1-6, P1-9, P1-14, P2-2, and the placeholders in the store text.
+- Most of P1-1 (the shared body redaction) and the export half of P1-2. Accepted as is: secrets in the body or URL of Copy as cURL and fetch. Still open: secrets in the changes view, and in URLs kept in saved history.
 - Profile tokens are no longer visible to scripts on the page during a replay.
 
 Everything else is still open.
