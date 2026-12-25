@@ -41,7 +41,7 @@ export function fuzzRequests(base, target, payloads) {
       // Replace the marker §§ with the payload; if no marker, append.
       body = base.body && base.body.includes('§') ? base.body.replace(/§[^§]*§|§/g, payload) : (base.body || '') + payload;
     }
-    out.push({ payload, request: { method, url, headers, body } });
+    out.push({ payload, request: { ...base, method, url, headers, body } });
   }
   return out;
 }

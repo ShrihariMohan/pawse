@@ -11,6 +11,7 @@ import { collectionFromSnaps, collectionFromIndex } from './lib/postman.js';
 import { SCAN_CHECKS } from './lib/scan.js';
 import { FUZZ_LOCATIONS, PAYLOAD_SETS, parsePayloads, fuzzRequests, markOutliers } from './lib/fuzz.js';
 import { bodyChanges } from './lib/diff.js';
+import { hasRedaction } from './lib/headers.js';
 bootTheme();
 const GITHUB_URL = 'https://github.com/ShrihariMohan/pawse';
 
@@ -35,13 +36,13 @@ const ui = {
 
 // If the side panel sent a request to replay, open the Repeater with it.
 chrome.storage.session.get('repeaterSeed').then(({ repeaterSeed }) => {
-  if (repeaterSeed?.req && Date.now() - (repeaterSeed.at || 0) < 60000) { chrome.storage.session.remove('repeaterSeed'); if (ui.state) openRepeater(repeaterSeed.req); else ui._pendingSeed = repeaterSeed.req; }
+  if (repeaterSeed?.snap && Date.now() - (repeaterSeed.at || 0) < 60000) { chrome.storage.session.remove('repeaterSeed'); if (ui.state) replaySnap(repeaterSeed.snap); else ui._pendingSeed = repeaterSeed.snap; }
 });
 
 const call = connectWorker((s) => {
   ui.state = s;
   if (s.historyRev !== ui.historyRev) loadHistory();
-  if (ui._pendingSeed) { const r = ui._pendingSeed; ui._pendingSeed = null; openRepeater(r); return; }
+  if (ui._pendingSeed) { const r = ui._pendingSeed; ui._pendingSeed = null; replaySnap(r); return; }
   render();
 });
 
@@ -78,8 +79,9 @@ const TABS = ['apis', 'findings', 'history', 'repeater', 'fuzzer', 'scanner', 'd
 for (const t of TABS) {
   $(`wt-${t}`).addEventListener('click', () => { ui.tab = t; for (const x of TABS) $(`wt-${x}`).setAttribute('aria-selected', String(x === t)); render(true); });
 }
+async function replaySnap(s) { openRepeater(await baseFromSnap(s)); }
 function openRepeater(req) {
-  ui.rep = { method: req.method || 'GET', url: req.url || '', headers: (req.headers || []).map((x) => ({ ...x })), body: req.body ?? '', profileIds: new Set(), running: false, results: [] };
+  ui.rep = { method: req.method || 'GET', url: req.url || '', headers: (req.headers || []).map((x) => ({ ...x })), body: req.body ?? '', hadCookie: hasCookie(req.headers), profileIds: new Set(), running: false, results: [] };
   ui.tab = 'repeater';
   for (const x of TABS) $(`wt-${x}`).setAttribute('aria-selected', String(x === 'repeater'));
   render(true);
@@ -286,7 +288,7 @@ function historyDetail(s) {
     pane,
     h('div', { class: 'decide' },
       h('button', { class: 'btn primary', type: 'button', text: 'Copy report', onclick: () => copy(report.text, 'the report') }),
-      h('button', { class: 'btn', type: 'button', text: 'Replay / as…', onclick: () => openRepeater({ method: s.method, url: s.sentUrl || s.url, headers: (s.sentHeaders || s.originalHeaders || []).filter((x) => !/^x-pawse/i.test(x.name)), body: s.sentBody ?? s.originalBody ?? '' }) }),
+      h('button', { class: 'btn', type: 'button', text: 'Replay / as…', onclick: () => replaySnap(s) }),
       h('button', { class: 'btn', type: 'button', text: 'Download', onclick: () => download(`${(report.title || 'pawse-report').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}.${ext()}`, report.text, 'text/plain') })));
 }
 
@@ -294,10 +296,10 @@ function historyDetail(s) {
 function repeaterView() {
   if (!ui.rep) {
     const recent = ui.history.slice(0, 20);
-    return [h('p', { class: 'lead', text: 'Resend a request with your edits, as many times as you like, and replay it as different auth profiles to test for IDOR/BOLA. Requests run from the armed tab, with its cookies and CORS — so arm the tab you’re testing first.' }),
+    return [h('p', { class: 'lead', text: 'Resend a request with your edits, as many times as you like, and replay it as different auth profiles to test for IDOR/BOLA. Requests run from the armed tab. A profile replaces the original Authorization and cookies. Arm the tab you’re testing first.' }),
       ui.state.armed ? null : h('div', { class: 'notice warn' }, h('p', { text: 'No tab is armed. Arm the tab you’re testing in the Pawse side panel, then come back.' })),
       recent.length ? h('div', {}, h('div', { class: 'section-title', text: 'Start from a recent request' }),
-        h('div', { class: 'hlist' }, recent.map((srec) => h('button', { class: 'qrow', type: 'button', onclick: () => openRepeater({ method: srec.method, url: srec.sentUrl || srec.url, headers: (srec.sentHeaders || srec.originalHeaders || []).filter((x) => !/^x-pawse/i.test(x.name)), body: srec.sentBody ?? srec.originalBody ?? '' }) },
+        h('div', { class: 'hlist' }, recent.map((srec) => h('button', { class: 'qrow', type: 'button', onclick: () => replaySnap(srec) },
           h('span', { class: 'method', text: srec.method }), h('span', { class: 'qpath', text: pathOf(srec.sentUrl || srec.url), title: srec.url }), h('span', { class: 'qmeta', text: ago(srec.decidedAt) })))))
         : h('div', { class: 'empty' }, h('strong', { text: 'Nothing to replay yet' }), 'Decide on a request in the side panel, then open it here, or build one below.'),
       h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', text: 'New request', onclick: () => openRepeater({ method: 'GET', url: ui.state.armed ? ui.state.armed.origin + '/' : '', headers: [], body: '' }) }))];
@@ -307,6 +309,7 @@ function repeaterView() {
   const methodSel = h('select', {}, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => h('option', { value: m, text: m })));
   methodSel.value = r.method; methodSel.onchange = (e) => { r.method = e.target.value; };
   const form = h('div', { class: 'rep-form' },
+    redactedNotice(r),
     h('div', { class: 'row' }, h('label', { class: 'field', style: 'width:110px' }, 'Method', methodSel),
       h('label', { class: 'field', style: 'flex:1' }, 'URL', h('input', { class: 'mono', value: r.url, oninput: (e) => { r.url = e.target.value; } }))),
     h('label', { class: 'field' }, 'Headers (one per line, Name: value)', h('textarea', { class: 'mono', rows: '5', value: r.headers.map((x) => `${x.name}: ${x.value}`).join('\n'), oninput: (e) => { r.headers = parseHeaderLines(e.target.value); } })),
@@ -329,7 +332,7 @@ function parseHeaderLines(text) {
 }
 function repCard(res, i, all) {
   const cls = !res.ok ? 'err2' : res.status >= 200 && res.status < 300 ? 'ok2' : 'warn2';
-  const flag = res.expectForbidden && res.ok && res.status >= 200 && res.status < 300;
+  const flag = res.expectForbidden && !res.inconclusive && res.ok && res.status >= 200 && res.status < 300;
   const base = all[0];
   const sameAsBase = i > 0 && base && res.ok && base.ok && res.status === base.status && res.bodyLength === base.bodyLength;
   return h('div', { class: `rep-card ${cls}` },
@@ -338,6 +341,7 @@ function repCard(res, i, all) {
       h('span', { class: 'rep-meta', text: res.ok ? `${res.bodyLength} bytes · ${res.ms} ms` : res.error }),
       flag ? h('span', { class: 'sev high', text: 'Possible IDOR' }) : null,
       sameAsBase ? h('span', { class: 'pill warn', text: 'Same as “As sent”' }) : null),
+    res.note ? h('p', { class: 'prow-help', text: res.note }) : null,
     res.ok && res.body ? h('pre', { class: 'code', style: 'max-height:200px', text: res.body.slice(0, 4000) }) : null);
 }
 async function runRepeater() {
@@ -346,7 +350,7 @@ async function runRepeater() {
   r.running = true; render(true);
   try {
     const ids = [...r.profileIds];
-    const req = { method: r.method, url: r.url, headers: r.headers, body: r.body };
+    const req = { method: r.method, url: r.url, headers: r.headers, body: r.body, cookies: r.hadCookie && !hasCookie(r.headers) ? 'none' : 'page' };
     r.results = await call('replayAll', { request: req, profileIds: r.profileIds.size ? ids : [null] });
   } catch (e) { toast(e.message); }
   r.running = false; render(true);
@@ -387,8 +391,16 @@ function exportPostmanSnaps(snaps, name) {
 }
 
 // ---------- Fuzzer ----------
-function baseFromSnap(s) {
+// The original request while the worker still holds it, otherwise the redacted copy.
+async function baseFromSnap(s) {
+  const raw = s.replayKey ? await call('replayBase', { key: s.replayKey }).catch(() => null) : null;
+  if (raw) return { ...raw, headers: raw.headers.filter((x) => !/^x-pawse/i.test(x.name)) };
   return { method: s.method, url: s.sentUrl || s.url, headers: (s.sentHeaders || s.originalHeaders || []).filter((x) => !/^x-pawse/i.test(x.name)), body: s.sentBody ?? s.originalBody ?? '' };
+}
+const hasCookie = (headers) => (headers || []).some((x) => /^cookie$/i.test(x.name));
+const isRedacted = (b) => hasRedaction(b.body) || (b.headers || []).some((x) => hasRedaction(x.value));
+function redactedNotice(b) {
+  return isRedacted(b) ? h('div', { class: 'notice warn' }, h('p', { text: 'Pawse no longer has this request’s original credentials; it keeps them only until the tab is disarmed. Replace the [redacted] text, or capture the request again.' })) : null;
 }
 function fuzzerView() {
   if (!ui.fuzz) {
@@ -396,7 +408,7 @@ function fuzzerView() {
     return [h('p', { class: 'lead', text: 'Send a payload list over one insertion point of a request and watch the status/length/time for anomalies — a lightweight Intruder. Runs in the armed tab, so arm the tab you’re testing first.' }),
       ui.state.armed ? null : h('div', { class: 'notice warn' }, h('p', { text: 'No tab is armed. Arm the tab in the Pawse side panel, then come back.' })),
       recent.length ? h('div', {}, h('div', { class: 'section-title', text: 'Start from a recent request' }),
-        h('div', { class: 'hlist' }, recent.map((s) => h('button', { class: 'qrow', type: 'button', onclick: () => { ui.fuzz = { base: baseFromSnap(s), location: 'query', name: (parseQ(s)[0] || {}).name || '', set: 'boundary', custom: '', running: false, results: [] }; render(true); } },
+        h('div', { class: 'hlist' }, recent.map((s) => h('button', { class: 'qrow', type: 'button', onclick: async () => { ui.fuzz = { base: await baseFromSnap(s), location: 'query', name: (parseQ(s)[0] || {}).name || '', set: 'boundary', custom: '', running: false, results: [] }; render(true); } },
           h('span', { class: 'method', text: s.method }), h('span', { class: 'qpath', text: pathOf(s.sentUrl || s.url), title: s.url }), h('span', { class: 'qmeta', text: ago(s.decidedAt) })))))
         : h('div', { class: 'empty' }, h('strong', { text: 'No requests captured yet' }), 'Decide on a request in the side panel first.')];
   }
@@ -408,6 +420,7 @@ function fuzzerView() {
   const setSel = h('select', {}, [...Object.entries(PAYLOAD_SETS).map(([id, p]) => h('option', { value: id, text: p.label })), h('option', { value: 'custom', text: 'Custom (below)' })]);
   setSel.value = z.set; setSel.onchange = (e) => { z.set = e.target.value; render(true); };
   const form = h('div', { class: 'rep-form' },
+    redactedNotice(z.base),
     h('label', { class: 'field' }, 'Request', h('input', { class: 'mono', value: `${z.base.method} ${z.base.url}`, readonly: true })),
     h('div', { class: 'two wide' }, h('label', { class: 'field' }, 'Insert into', locSel), h('label', { class: 'field' }, z.location === 'query' ? 'Parameter' : z.location === 'header' ? 'Header' : z.location === 'json' ? 'JSON path' : 'Marker', nameInput)),
     z.location === 'query' && q.length ? h('div', { class: 'chips' }, q.map((p) => h('button', { class: 'chip', type: 'button', text: p.name, onclick: () => { z.name = p.name; render(true); } }))) : null,
@@ -436,6 +449,7 @@ async function runFuzz() {
   if (!z.name && z.location !== 'raw') return toast('Choose an insertion point.');
   const payloads = z.set === 'custom' ? parsePayloads(z.custom) : PAYLOAD_SETS[z.set].list;
   if (!payloads.length) return toast('Add some payloads.');
+  if (isRedacted(z.base)) return toast('Capture this request again first: its original credentials are gone.');
   if (payloads.length > 300) return toast('Keep it under 300 payloads for the browser.');
   z.running = true; z.results = []; render(true);
   const reqs = fuzzRequests(z.base, { location: z.location, name: z.name }, payloads);
@@ -482,8 +496,11 @@ function scannerView() {
   return [toolbar, checks, h('div', { class: 'section-title', text: 'Requests to scan' }), targets, progress, run];
 }
 async function runScanNow(recent) {
-  const targets = recent.filter((s) => ui.scanTargets.has(s.id)).map(baseFromSnap);
-  if (!targets.length) return toast('Select at least one request to scan.');
+  const picked = await Promise.all(recent.filter((s) => ui.scanTargets.has(s.id)).map(baseFromSnap));
+  if (!picked.length) return toast('Select at least one request to scan.');
+  const targets = picked.filter((b) => !isRedacted(b));
+  if (!targets.length) return toast('Capture these requests again first: their original credentials are gone.');
+  if (targets.length < picked.length) toast(`Skipping ${picked.length - targets.length} request(s) whose original credentials are gone.`);
   const scan = ui.state.scan || {};
   const checks = SCAN_CHECKS.filter((c) => scan.checks && scan.checks[c.id] && (c.mode === 'safe' || scan.aggressive)).map((c) => c.id);
   try { const sum = await call('runScan', { targets, checks }); toast(`Scan finished: ${sum.requests} requests, ${sum.findings} findings.`); }

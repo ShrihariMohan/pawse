@@ -1,14 +1,23 @@
 // Builds a Postman Collection v2.1 document from Pawse's request/response snapshots. Pure functions.
-// Snapshots are already redacted, so exported headers/bodies carry redacted credentials and secret fields.
+// Everything is redacted here, at the export boundary, so a caller can't leak a live request by mistake.
 // Import the result in Postman with File → Import, or copy a single item's JSON. There is no reliable
 // one-click "open Postman" for an arbitrary request without sending data to Postman's servers, which
 // Pawse never does — so this stays a local file/clipboard export.
 
+import { hasRedaction, redactBody, redactHeaders, redactUrl } from './headers.js';
+
 function headerArray(list) {
-  return (list || []).filter((h) => h && h.name).map((h) => ({ key: String(h.name), value: String(h.value ?? '') }));
+  return redactHeaders(list || []).filter((h) => h && h.name).map((h) => ({ key: String(h.name), value: String(h.value ?? '') }));
 }
 
-function urlObject(rawUrl) {
+// Keeps the original text, digits and spacing when there was nothing to redact.
+function safeBody(body, contentType) {
+  const out = redactBody(body, contentType);
+  return hasRedaction(out) || /%5Bredacted%5D/i.test(out) ? out : String(body);
+}
+
+function urlObject(liveUrl) {
+  const rawUrl = redactUrl(liveUrl);
   let u;
   try { u = new URL(rawUrl); } catch { return { raw: String(rawUrl || '') }; }
   const path = u.pathname.replace(/^\//, '').split('/').filter((x) => x !== '' || u.pathname === '/');
@@ -30,7 +39,7 @@ function bodyObject(snap) {
   const ct = (snap.contentType || '').toLowerCase();
   const opts = {};
   if (/json/.test(ct)) opts.raw = { language: 'json' };
-  return { mode: 'raw', raw: String(body), options: opts };
+  return { mode: 'raw', raw: safeBody(body, ct), options: opts };
 }
 
 // Example response (what the app received), so the request carries its captured response in Postman.
@@ -45,7 +54,7 @@ function responseItem(snap) {
     status: snap.statusText || '',
     code: status,
     header: headerArray(respHeaders),
-    body: respBody != null ? String(respBody) : '',
+    body: respBody != null ? safeBody(respBody, (respHeaders || []).find((h) => /^content-type$/i.test(h.name))?.value || '') : '',
     _postman_previewlanguage: /json/i.test((respHeaders || []).find((h) => /content-type/i.test(h.name))?.value || '') ? 'json' : 'text',
   }];
 }

@@ -70,10 +70,10 @@ export function probeRequests(checkId, base, { aggressive = false } = {}) {
       return [];
     case 'auth-bypass':
       if (!SAFE_METHODS.has(method) || !hasAuth(base.headers)) return [];
-      return [{ id: 'noauth', label: 'without credentials', request: req({ headers: stripAuth(base.headers) }) }];
+      return [{ id: 'noauth', label: 'without credentials', request: req({ headers: stripAuth(base.headers), cookies: 'none' }) }];
     case 'auth-bypass-write':
       if (SAFE_METHODS.has(method) || !hasAuth(base.headers)) return [];
-      return [{ id: 'noauth', label: `without credentials (${method})`, request: req({ headers: stripAuth(base.headers) }) }];
+      return [{ id: 'noauth', label: `without credentials (${method})`, request: req({ headers: stripAuth(base.headers), cookies: 'none' }) }];
     case 'idor-id-fuzz': {
       if (!SAFE_METHODS.has(method)) return [];
       const m = numericIdInPath(base.url);

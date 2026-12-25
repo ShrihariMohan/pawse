@@ -35,8 +35,8 @@
 <main>
 <article class="prose">
 <h1>Privacy policy</h1>
-<p><em>Last updated: 2026-12-01. Replace this date and the contact line before you publish.</em></p>
-<div class="callout"><strong>Pawse collects nothing.</strong> No analytics, no telemetry, no account, no backend, and no remote code. Pawse makes no network requests of its own; it only holds or rewrites the requests your app makes.</div>
+<p><em>Last updated: 2026-12-25</em></p>
+<div class="callout"><strong>Pawse collects nothing.</strong> No analytics, no telemetry, no account, no backend, and no remote code. Pawse sends nothing to its developer or to third parties. The Repeater, fuzzer and scanner send requests to your API only when you run them.</div>
 
 <h2>What Pawse accesses</h2>
 <p>When you arm a tab, Pawse uses Chrome’s debugger to read and, at your instruction, change the HTTP requests that tab sends to the API origins in your rules — and, when you ask it to pause responses, the responses to them. It can see request and response URLs, headers and bodies for those calls.</p>
@@ -48,22 +48,23 @@
 <tr><td>Rules, settings, API index, notes, auth profiles</td><td>chrome.storage.local (your device)</td><td>Until you delete them or uninstall</td></tr>
 <tr><td>Security findings (endpoint, check, header/cookie name — never values)</td><td>chrome.storage.local</td><td>Until you clear them</td></tr>
 <tr><td>Paused request/response headers, bodies, drafts</td><td>Service worker memory</td><td>Until you decide, the timeout, or disarm</td></tr>
+<tr><td>Recent requests with their original credentials, so the Repeater, fuzzer and scanner can resend them</td><td>Service worker memory</td><td>Until disarm or you clear them</td></tr>
 <tr><td>Last 25 requests, redacted</td><td>chrome.storage.session (memory)</td><td>Until Chrome restarts or you clear them</td></tr>
 <tr><td>Saved history (opt-in, off by default), redacted</td><td>chrome.storage.local</td><td>Until you turn it off, delete it, or uninstall</td></tr>
 </tbody>
 </table>
 
 <h2>Auth profiles</h2>
-<p>If you create auth profiles, the header values you enter (such as tokens) are stored locally in your Chrome profile so Pawse can replay requests as those identities. They’re never shown back to you or transmitted anywhere by Pawse. They’re used only when you explicitly run a replay, which sends them to the API you’re testing from your own browser.</p>
+<p>If you create auth profiles, the header values you enter (such as tokens) are stored locally and unencrypted in your Chrome profile so Pawse can replay requests as those identities. They’re never shown back to you or transmitted anywhere by Pawse. They’re used only when you explicitly run a replay, which sends them to the API you’re testing from your own browser.</p>
 
 <h2>What Pawse sends</h2>
-<p>Nothing, on its own. Pawse has no server and makes no background requests. The only network traffic is the requests you choose to forward or replay to your own API, which would have happened anyway, and reports leave your device only when you copy or download them yourself.</p>
+<p>Nothing to us or to third parties. Pawse has no server and makes no background requests. It forwards the requests your app makes, and the Repeater, fuzzer and scanner send additional requests to the API you are testing, only when you run them. Reports leave your device only when you copy or download them yourself.</p>
 
 <h2>Sharing &amp; removal</h2>
 <p>Pawse does not sell, share or transfer any data. Uninstalling Pawse, or using <em>Delete all Pawse data</em> in Settings, removes everything it stored.</p>
 
 <h2>Contact</h2>
-<p>Questions about this policy: <em>[your team email]</em>.</p>
+<p>Questions about this policy: <a href="mailto:shrihari.uma.1999@gmail.com">shrihari.uma.1999@gmail.com</a>.</p>
 </article>
 </main>
 <footer class="site-foot"><div class="wrap foot-grid">

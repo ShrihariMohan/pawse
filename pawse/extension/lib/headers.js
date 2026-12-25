@@ -49,6 +49,7 @@ export function isSensitiveHeader(name) {
 export function redactHeaderValue(name, value) {
   if (!isSensitiveHeader(name)) return String(value);
   const v = String(value);
+  if (/^(\w+ )?\[redacted, \d+ chars\]$/.test(v)) return v; // already redacted
   const m = /^(Bearer|Basic|Token|Digest|Negotiate|ApiKey|JWT)\s+/i.exec(v);
   const rest = m ? v.length - m[0].length : v.length;
   return `${m ? m[1] + ' ' : ''}[redacted, ${rest} chars]`;
@@ -74,17 +75,52 @@ export function sameHeaders(a, b) {
 }
 
 // JSON keys that carry secrets or card data. camelCase, snake_case and kebab-case all count.
-const SENSITIVE_LAST = new Set(['password', 'passwd', 'secret', 'token', 'cvv', 'cvc', 'ssn', 'otp', 'pin', 'authorization', 'credential', 'credentials']);
-const SENSITIVE_PAIRS = new Set(['api_key', 'private_key', 'secret_key', 'access_key', 'card_number', 'client_secret']);
+const SENSITIVE_LAST = new Set(['password', 'passwd', 'secret', 'token', 'cvv', 'cvc', 'ssn', 'otp', 'pin', 'authorization', 'credential', 'credentials',
+  'jwt', 'session', 'auth', 'bearer', 'passphrase', 'pwd', 'tokens', 'signature', 'pan', 'iban', 'cookie']);
+const SENSITIVE_PAIRS = new Set(['api_key', 'private_key', 'secret_key', 'access_key', 'card_number', 'client_secret',
+  'session_id', 'card_no', 'account_number', 'security_code']);
 export function isSensitiveKey(key) {
   const parts = String(key).replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   if (!parts.length) return false;
   if (SENSITIVE_LAST.has(parts[parts.length - 1])) return true;
   if (parts.length > 1 && SENSITIVE_PAIRS.has(parts.slice(-2).join('_'))) return true;
-  return ['apikey', 'accesstoken', 'refreshtoken', 'idtoken', 'clientsecret', 'cardnumber'].includes(parts.join(''));
+  return ['apikey', 'accesstoken', 'refreshtoken', 'idtoken', 'clientsecret', 'cardnumber', 'sessionid', 'cardno', 'accountnumber', 'securitycode'].includes(parts.join(''));
+}
+
+// JSON Web Tokens are secrets wherever they appear, whatever the key is called.
+const JWT_RE = /\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*/g;
+const redactTokens = (s) => s.replace(JWT_RE, '[redacted]');
+
+// Best effort for text that doesn't parse: "key": "value" pairs and <key>value</key> elements.
+function redactLoose(text) {
+  return redactTokens(text)
+    .replace(/(["'])([\w-]+)\1(\s*:\s*)("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|[^\s,}\]]+)/g, (m, q, k, sep) => (isSensitiveKey(k) ? `${q}${k}${q}${sep}"[redacted]"` : m))
+    .replace(/<([\w:.-]+)((?:\s[^<>]*)?)>([^<]+)<\/\1>/g, (m, k, attrs) => (isSensitiveKey(k) ? `<${k}${attrs}>[redacted]</${k}>` : m));
+}
+
+// Redacts secret query parameters, a password in the address, and tokens anywhere in a URL.
+export function redactUrl(url) {
+  if (!url) return url;
+  const raw = String(url);
+  let u;
+  try { u = new URL(raw); } catch { return redactTokens(raw); }
+  let changed = false;
+  for (const k of new Set(u.searchParams.keys())) if (isSensitiveKey(k)) { u.searchParams.set(k, 'REDACTED'); changed = true; }
+  if (u.password) { u.password = 'REDACTED'; changed = true; }
+  if (/[=&](?!$)/.test(u.hash)) {
+    const f = new URLSearchParams(u.hash.slice(1));
+    for (const k of new Set(f.keys())) if (isSensitiveKey(k)) { f.set(k, 'REDACTED'); u.hash = f.toString(); changed = true; }
+  }
+  return redactTokens(changed ? u.href : raw).replaceAll('[redacted]', 'REDACTED');
+}
+
+// True when text still holds a placeholder that redaction left behind, so it can't be sent as is.
+export function hasRedaction(text) {
+  return /\[redacted(, \d+ chars)?\]/.test(String(text ?? ''));
 }
 
 function redactJson(v) {
+  if (typeof v === 'string') return redactTokens(v);
   if (Array.isArray(v)) return v.map(redactJson);
   if (v && typeof v === 'object') {
     const out = {};
@@ -113,7 +149,7 @@ export function redactBody(text, contentType) {
     for (const k of [...p.keys()]) if (isSensitiveKey(k)) p.set(k, '[redacted]');
     return p.toString();
   }
-  return t;
+  return redactLoose(t);
 }
 
 export function isTextualContentType(ct) {

@@ -1,5 +1,6 @@
 // Builds a HAR 1.2 log from Pawse's completed-request snapshots. Pure function.
-// Snapshots are already redacted, so the HAR carries redacted credentials and secret fields.
+// Snapshot headers and bodies are already redacted; URLs are redacted here.
+import { redactUrl } from './headers.js';
 
 function headerList(list) {
   return (list || []).map((h) => ({ name: String(h.name), value: String(h.value) }));
@@ -18,7 +19,7 @@ function entryOf(snap) {
   const isResp = snap.stage === 'response' || snap.outcome === 'mocked';
   const reqHeaders = snap.sentHeaders || snap.originalHeaders || [];
   const reqBody = snap.sentBody ?? snap.originalBody;
-  const url = snap.sentUrl || snap.url;
+  const url = redactUrl(snap.sentUrl || snap.url);
   const started = new Date(snap.pausedAt || snap.decidedAt || Date.now()).toISOString();
   const time = Math.max(0, (snap.decidedAt || 0) - (snap.pausedAt || 0));
 
@@ -44,7 +45,7 @@ function entryOf(snap) {
     cookies: [],
     headers: headerList(respHeaders),
     content: { size: respBody ? respBody.length : 0, mimeType: mimeOf(respHeaders) || '', text: respBody || '' },
-    redirectURL: snap.redirectedTo || '',
+    redirectURL: redactUrl(snap.redirectedTo) || '',
     headersSize: -1,
     bodySize: respBody ? respBody.length : 0,
   };
