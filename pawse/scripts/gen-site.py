@@ -70,7 +70,7 @@ def foot(path):
 </body></html>'''
 
 def write(path, body, title, desc, schema=""):
-    full = head(title, desc, "/"+path, schema) + body + foot(path)
+    full = head(title, desc, "/"+path, schema) + body + foot("/"+path)
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     open(path, "w").write(full)
     print("wrote", path)
@@ -113,7 +113,7 @@ home = f'''
 
 <div class="band mint"><div class="wrap two-col">
 <div><h2 style="margin-top:0">Your data never leaves the browser</h2>
-<p>Pawse makes no network requests of its own. There’s no backend, no analytics, no account and no remote code. Rules, settings and the API index stay in your Chrome profile; request bodies are held in memory only unless you explicitly turn on saved history.</p>
+<p>Pawse sends nothing to its developer or to third parties. The Repeater, fuzzer and scanner send requests to your API only when you run them. There’s no backend, no analytics, no account and no remote code. Rules, settings and the API index stay in your Chrome profile; request bodies are held in memory only unless you explicitly turn on saved history.</p>
 <ul class="checks"><li>No telemetry or tracking</li><li>No server to send data to</li><li>Credentials redacted in every report</li><li>One click to delete everything</li></ul></div>
 <div class="shot"><div class="bar"><i></i><i></i><i></i></div><div class="body"><pre><span class="tok-key">Pawse collects nothing.</span>
 
@@ -247,8 +247,8 @@ write("docs.html", docs, "Pawse docs — install and usage guide",
 privacy = '''
 <article class="prose">
 <h1>Privacy policy</h1>
-<p><em>Last updated: 2026-12-01. Replace this date and the contact line before you publish.</em></p>
-<div class="callout"><strong>Pawse collects nothing.</strong> No analytics, no telemetry, no account, no backend, and no remote code. Pawse makes no network requests of its own; it only holds or rewrites the requests your app makes.</div>
+<p><em>Last updated: 2026-12-25</em></p>
+<div class="callout"><strong>Pawse collects nothing.</strong> No analytics, no telemetry, no account, no backend, and no remote code. Pawse sends nothing to its developer or to third parties. The Repeater, fuzzer and scanner send requests to your API only when you run them.</div>
 
 <h2>What Pawse accesses</h2>
 <p>When you arm a tab, Pawse uses Chrome’s debugger to read and, at your instruction, change the HTTP requests that tab sends to the API origins in your rules — and, when you ask it to pause responses, the responses to them. It can see request and response URLs, headers and bodies for those calls.</p>
@@ -260,22 +260,23 @@ privacy = '''
 <tr><td>Rules, settings, API index, notes, auth profiles</td><td>chrome.storage.local (your device)</td><td>Until you delete them or uninstall</td></tr>
 <tr><td>Security findings (endpoint, check, header/cookie name — never values)</td><td>chrome.storage.local</td><td>Until you clear them</td></tr>
 <tr><td>Paused request/response headers, bodies, drafts</td><td>Service worker memory</td><td>Until you decide, the timeout, or disarm</td></tr>
+<tr><td>Recent requests with their original credentials, so the Repeater, fuzzer and scanner can resend them</td><td>Service worker memory</td><td>Until disarm or you clear them</td></tr>
 <tr><td>Last 25 requests, redacted</td><td>chrome.storage.session (memory)</td><td>Until Chrome restarts or you clear them</td></tr>
 <tr><td>Saved history (opt-in, off by default), redacted</td><td>chrome.storage.local</td><td>Until you turn it off, delete it, or uninstall</td></tr>
 </tbody>
 </table>
 
 <h2>Auth profiles</h2>
-<p>If you create auth profiles, the header values you enter (such as tokens) are stored locally in your Chrome profile so Pawse can replay requests as those identities. They’re never shown back to you or transmitted anywhere by Pawse. They’re used only when you explicitly run a replay, which sends them to the API you’re testing from your own browser.</p>
+<p>If you create auth profiles, the header values you enter (such as tokens) are stored locally and unencrypted in your Chrome profile so Pawse can replay requests as those identities. They’re never shown back to you or transmitted anywhere by Pawse. They’re used only when you explicitly run a replay, which sends them to the API you’re testing from your own browser.</p>
 
 <h2>What Pawse sends</h2>
-<p>Nothing, on its own. Pawse has no server and makes no background requests. The only network traffic is the requests you choose to forward or replay to your own API, which would have happened anyway, and reports leave your device only when you copy or download them yourself.</p>
+<p>Nothing to us or to third parties. Pawse has no server and makes no background requests. It forwards the requests your app makes, and the Repeater, fuzzer and scanner send additional requests to the API you are testing, only when you run them. Reports leave your device only when you copy or download them yourself.</p>
 
 <h2>Sharing &amp; removal</h2>
 <p>Pawse does not sell, share or transfer any data. Uninstalling Pawse, or using <em>Delete all Pawse data</em> in Settings, removes everything it stored.</p>
 
 <h2>Contact</h2>
-<p>Questions about this policy: <em>[your team email]</em>.</p>
+<p>Questions about this policy: <a href="mailto:shrihari.uma.1999@gmail.com">shrihari.uma.1999@gmail.com</a>.</p>
 </article>
 '''
 write("privacy.html", privacy, "Pawse privacy policy — local only, collects nothing",
@@ -320,7 +321,7 @@ usecase("test-broken-authorization",
    ("Read the verdict.","If the forbidden profile still gets a 2xx, Pawse raises a high <em>Possible IDOR/BOLA</em> finding.")],
   '<span class="tok-mut"># GET /api/orders/42  replayed as two identities</span>\nAs sent  <span class="tok-add">200 OK</span>   {"id":42,"status":"open"}\nViewer   <span class="tok-rem">200 OK</span>   {"id":42,"status":"open"}   <span class="tok-rem">← Possible IDOR</span>\nAdmin    200 OK   {"id":42,"status":"open"}   (same as sent)',
   [("Can I test without a second account?","Yes — removing the <code>Authorization</code> header or cookie and getting a 2xx is itself flagged. A second token just makes the test stronger."),
-   ("Does the replay use real cookies?","Yes. Replays run from your armed tab, so the request carries the page’s cookies and respects CORS, exactly like your app."),
+   ("Does the replay use real cookies?","“As sent” uses the cookies from the original request. A profile replaces them: only the Authorization and Cookie values you saved in that profile are sent, so one user’s session is never mixed with another’s."),
    ("Where do the tokens go?","Auth-profile values stay in your Chrome profile and are only sent to your own API when you run a replay.")],
   "Test for IDOR and BOLA (broken object-level authorization) in Chrome: strip a token or replay an API request as another user with Pawse, and get a finding when a forbidden identity still gets a 2xx. Local only.")
 
@@ -458,22 +459,22 @@ C(slug="pawse-vs-burp-suite", tool="Burp Suite", cat="Professional web/API secur
   desc="Honest Pawse vs Burp Suite comparison. Burp is the professional standard for web/API security with a proxy, scanner and huge plugin ecosystem; Pawse is a no-setup, browser-only, local tool for lighter testing. When to use each.",
   intro="Burp Suite is the industry-standard platform for web and API security testing. It runs as an intercepting proxy with a CA certificate, and its Professional edition adds an automated scanner, Intruder for fuzzing, and a large ecosystem of extensions (including Autorize and Auth Analyzer for authorization testing). Pawse is not trying to replace Burp — it's a browser extension that does a focused slice of the same work with zero setup, no proxy or certificate, and nothing leaving your machine.",
   pick_pawse="You want a quick, no-setup pass on your own app's API in the browser, with no proxy or certificate, and no data leaving your machine.",
-  pick_tool="You do professional security work and need an active scanner, fuzzing (Intruder), full proxy capture and a plugin ecosystem.",
+  pick_tool="You do professional security work and need a deep active scanner, advanced fuzzing (Intruder), full proxy capture and a plugin ecosystem.",
   rows=[
     ("Setup","Install extension, arm a tab","Install app, configure proxy + CA certificate"),
     ("Captures","Browser requests in the armed tab","All HTTP(S) traffic through the proxy, incl. non-browser"),
     ("Intercept & edit","Yes","Yes"),
-    ("Automated scanning","No","Yes (Professional)"),
-    ("Fuzzing / Intruder","Manual snippets & auto-tamper","Yes (Intruder)"),
+    ("Automated scanning","Basic: up to ten checks on requests you captured","Yes (Professional), far deeper"),
+    ("Fuzzing / Intruder","Basic: one insertion point, built-in or custom payloads","Yes (Intruder), far more powerful"),
     ("Authorization / IDOR testing","Replay-as auth profiles + finding","Autorize / Auth Analyzer extensions (more automated)"),
     ("Repeater","Yes (in-browser)","Yes (the original)"),
     ("Price","Free","Community free; Professional is paid"),
     ("Data","Local only","Local, but a heavier footprint"),
   ],
-  tool_wins=["Automated vulnerability scanner (Professional).","Intruder for powerful fuzzing and brute-forcing.","Proxy captures everything, including native apps and non-browser clients.","Autorize/Auth Analyzer automate the dual-identity IDOR test more fully than a manual replay.","Massive extension ecosystem and professional support."],
+  tool_wins=["A far deeper automated vulnerability scanner, with crawling (Professional).","Intruder for fuzzing and brute-forcing at a scale Pawse doesn't attempt.","Proxy captures everything, including native apps and non-browser clients.","Autorize/Auth Analyzer automate the dual-identity IDOR test more fully than a manual replay.","Massive extension ecosystem and professional support."],
   pawse_wins=["Zero setup — no proxy, no CA certificate.","Runs in the page, so requests carry real cookies/CORS automatically.","Local only with no account; nothing to configure or trust.","A gentle on-ramp for developers who find Burp heavy.","Free, with a dev-QA friendly UI."],
-  bottom="For serious, thorough security assessments, Burp Suite is the right tool and Pawse doesn't compete with its scanner, Intruder or proxy reach. Pawse's niche is the opposite end: a developer or QA engineer who wants to catch authorization mistakes, bad CORS, leaky responses and token issues on their own app without standing up a proxy. Use Pawse for the quick, local pass; use Burp when you need depth.",
-  faqs=[("Is Pawse a Burp Suite alternative?","Only for lightweight, browser-based testing. Burp's scanner, Intruder and proxy reach are far beyond Pawse's scope."),
+  bottom="For serious, thorough security assessments, Burp Suite is the right tool and Pawse's small scanner and fuzzer don't compete with Burp's scanner, Intruder or proxy reach. Pawse's niche is the opposite end: a developer or QA engineer who wants to catch authorization mistakes, bad CORS, leaky responses and token issues on their own app without standing up a proxy. Use Pawse for the quick, local pass; use Burp when you need depth.",
+  faqs=[("Is Pawse a Burp Suite alternative?","Only for lightweight, browser-based testing. Pawse has a basic scanner and fuzzer, but Burp's scanner, Intruder and proxy reach go far beyond them."),
         ("Do I need a proxy or certificate for Pawse?","No. Pawse uses Chrome's debugger in one armed tab — there's no proxy or CA certificate to install."),
         ("Can Pawse find IDOR like Burp + Autorize?","It can replay a request as another identity and flag a forbidden one that still gets a 2xx. Autorize automates this across every request more thoroughly.")])
 
@@ -482,22 +483,22 @@ C(slug="pawse-vs-owasp-zap", tool="OWASP ZAP", cat="Open-source security proxy &
   title="Pawse vs OWASP ZAP — open-source proxy/scanner vs browser-only testing",
   desc="Pawse vs OWASP ZAP, honestly. ZAP is a free, open-source intercepting proxy with active and passive scanning; Pawse is a zero-setup browser extension for lighter, local API testing. Where each fits.",
   intro="OWASP ZAP is a free, open-source web security scanner — effectively the community alternative to Burp. It runs as an intercepting proxy with passive and active scanners, a spider, fuzzer and scripting. Like Burp, it needs a proxy and certificate setup and can capture all traffic. Pawse covers a narrow slice of this in the browser with no setup and a local-only promise.",
-  pick_pawse="You want a fast, local, no-setup check on your own API without running a proxy or scanner.",
-  pick_tool="You want free, open-source active and passive scanning, spidering and fuzzing, and can set up a proxy.",
+  pick_pawse="You want a fast, local, no-setup check on your own API without running a proxy.",
+  pick_tool="You want thorough, open-source active and passive scanning, spidering and fuzzing, and can set up a proxy.",
   rows=[
     ("Cost / licence","Free","Free & open-source"),
     ("Setup","Browser extension, arm a tab","Proxy + CA certificate, desktop app"),
-    ("Active scanning","No","Yes"),
+    ("Active scanning","Basic: up to ten checks on requests you captured","Yes, much broader"),
     ("Passive checks","Yes (CORS, cookies, headers, leaks)","Yes (broader)"),
     ("Spider / crawl","No","Yes"),
-    ("Fuzzing","Manual snippets & auto-tamper","Yes"),
+    ("Fuzzing","Basic: one insertion point, built-in or custom payloads","Yes, more extensive"),
     ("Captures non-browser traffic","No","Yes"),
     ("Data","Local only","Local"),
   ],
-  tool_wins=["Active scanner and spider that Pawse has no equivalent for.","Captures all traffic via the proxy, not just one tab.","Mature, open-source, extensible with scripts and add-ons.","Broader passive-scan ruleset."],
+  tool_wins=["A much broader active scanner, plus a spider, which Pawse doesn't have.","Captures all traffic via the proxy, not just one tab.","Mature, open-source, extensible with scripts and add-ons.","Broader passive-scan ruleset."],
   pawse_wins=["No proxy or certificate setup at all.","Runs in the real page with real cookies/CORS.","Focused, developer-friendly UI for interactive editing.","Local-only with no account; quick to try."],
-  bottom="ZAP is the better choice when you want real scanning for free and are willing to run a proxy. Pawse is for the moments you don't want to — a quick, hands-on look at your own API's requests, responses and authorization in the browser. If you already run ZAP, Pawse is a lightweight companion for interactive spot-checks.",
-  faqs=[("Is Pawse like a browser-based ZAP?","It shares the passive-check idea, but ZAP also actively scans and spiders. Pawse is interactive and browser-only."),
+  bottom="ZAP is the better choice when you want thorough scanning for free and are willing to run a proxy. Pawse is for the moments you don't want to — a quick, hands-on look at your own API's requests, responses and authorization in the browser. If you already run ZAP, Pawse is a lightweight companion for interactive spot-checks.",
+  faqs=[("Is Pawse like a browser-based ZAP?","In part. Pawse has passive checks, a basic active scanner and a fuzzer, but they only work on requests you captured. ZAP scans more deeply and can spider a whole site."),
         ("Is Pawse open-source?","Pawse runs locally and collects nothing; check the project for its current licensing. ZAP is fully open-source under the OWASP project."),
         ("Can I use both?","Yes — ZAP for scanning, Pawse for quick interactive edits and authorization replays in the browser.")])
 
@@ -706,8 +707,8 @@ B(slug="best-chrome-extensions-to-intercept-http-requests",
   kicker="Roundup", date="2026-12-02",
   intro="If you build or test web apps, you eventually need to change a request or response without changing the code. Browser extensions make that quick. Here are the ones worth knowing, and — honestly — what each is best at. We include our own tool, Pawse, and try to be fair about where the others beat it.",
   sections=[
-    ("Requestly — the all-rounder","<a href='https://requestly.com/' rel='nofollow noopener' target='_blank'>Requestly</a> is the most full-featured: rule-based URL redirects, header modification, API mocking, script injection and more, with a desktop app and team/cloud features. If you want always-on rules across a team, start here. The trade-offs are that it's rule-based rather than interactive, and it has an optional account/cloud layer.","pawse-vs-requestly.html"),
-    ("ModHeader — headers, done simply","<a href='https://modheader.com/' rel='nofollow noopener' target='_blank'>ModHeader</a> does one thing — add, change or remove request/response headers — and does it reliably with toggleable profiles. If headers are all you need, nothing is simpler.","pawse-vs-modheader.html"),
+    ("Requestly — the all-rounder","<a href='https://requestly.com/' rel='nofollow noopener' target='_blank'>Requestly</a> is the most full-featured: rule-based URL redirects, header modification, API mocking, script injection and more, with a desktop app and team/cloud features. If you want always-on rules across a team, start here. The trade-offs are that it's rule-based rather than interactive, and it has an optional account/cloud layer.","../comparisons/pawse-vs-requestly.html"),
+    ("ModHeader — headers, done simply","<a href='https://modheader.com/' rel='nofollow noopener' target='_blank'>ModHeader</a> does one thing — add, change or remove request/response headers — and does it reliably with toggleable profiles. If headers are all you need, nothing is simpler.","../comparisons/pawse-vs-modheader.html"),
     ("Pawse — interactive editing + security checks","Pawse (ours) pauses a live request so you can edit the body, query, headers or the response by hand, mock it, or replay it as another user to test for IDOR/BOLA — plus passive security checks. It's local-only with no account. It's heavier than ModHeader and less rule-automated than Requestly; it shines for interactive, security-minded testing of your own API.",None),
     ("Others worth a look","There are smaller players for mocking and interception (for example Mockery and various 'HTTP interceptor' extensions). They're fine for narrow jobs; evaluate them against the two leaders above.",None),
   ],
@@ -722,15 +723,15 @@ B(slug="lightweight-burp-suite-alternatives-for-api-testing",
   kicker="Guide", date="2026-12-02",
   intro="Burp Suite is the professional standard for web and API security, but it's heavyweight: a proxy, a certificate, and a lot of tool. Sometimes you want something lighter for a quick pass. Here are honest alternatives, from free proxies to browser extensions — including when you should just use Burp.",
   sections=[
-    ("OWASP ZAP — free and open-source","<a href='https://www.zaproxy.org/' rel='nofollow noopener' target='_blank'>OWASP ZAP</a> is the closest free alternative to Burp: an intercepting proxy with passive and active scanning, spidering and fuzzing. If you want real scanning without a licence, it's the answer. It still needs a proxy and certificate setup.","pawse-vs-owasp-zap.html"),
-    ("mitmproxy — scriptable and automatable","<a href='https://mitmproxy.org/' rel='nofollow noopener' target='_blank'>mitmproxy</a> is a free, scriptable proxy driven from the terminal. Great when you want to automate traffic rewriting or capture non-browser clients. Higher learning curve.","pawse-vs-mitmproxy.html"),
-    ("Proxyman — a friendlier proxy","<a href='https://proxyman.com/' rel='nofollow noopener' target='_blank'>Proxyman</a> is a polished native proxy often pitched as a lighter Burp/Charles, strong on macOS and mobile. Still a proxy with a certificate, but a nicer UX.","pawse-vs-proxyman.html"),
-    ("Pawse — no proxy at all","If your target is a web app's API and you don't want to set up a proxy, Pawse (ours) runs in the browser: pause and edit requests and responses, mock, and replay as another user to test IDOR/BOLA, with passive security checks. It's local-only. It has no scanner or fuzzer, so it's a complement to the tools above, not a replacement for Burp's depth.",None),
+    ("OWASP ZAP — free and open-source","<a href='https://www.zaproxy.org/' rel='nofollow noopener' target='_blank'>OWASP ZAP</a> is the closest free alternative to Burp: an intercepting proxy with passive and active scanning, spidering and fuzzing. If you want real scanning without a licence, it's the answer. It still needs a proxy and certificate setup.","../comparisons/pawse-vs-owasp-zap.html"),
+    ("mitmproxy — scriptable and automatable","<a href='https://mitmproxy.org/' rel='nofollow noopener' target='_blank'>mitmproxy</a> is a free, scriptable proxy driven from the terminal. Great when you want to automate traffic rewriting or capture non-browser clients. Higher learning curve.","../comparisons/pawse-vs-mitmproxy.html"),
+    ("Proxyman — a friendlier proxy","<a href='https://proxyman.com/' rel='nofollow noopener' target='_blank'>Proxyman</a> is a polished native proxy often pitched as a lighter Burp/Charles, strong on macOS and mobile. Still a proxy with a certificate, but a nicer UX.","../comparisons/pawse-vs-proxyman.html"),
+    ("Pawse — no proxy at all","If your target is a web app's API and you don't want to set up a proxy, Pawse (ours) runs in the browser: pause and edit requests and responses, mock, and replay as another user to test IDOR/BOLA, with passive security checks. It's local-only. It also has a basic scanner and fuzzer that work on requests you captured, but no crawler, so it's a complement to the tools above, not a replacement for Burp's depth.",None),
   ],
   closing="For thorough assessments, Burp or ZAP earn their weight. For a quick, local, no-setup look — especially at authorization and response hygiene — a browser tool like Pawse gets you moving in a minute. Pick by depth: deep audit versus fast spot-check.",
   faqs=[("Is there a free Burp Suite alternative?","OWASP ZAP is free and open-source with active and passive scanning. mitmproxy is free and scriptable. Browser tools like Pawse are free but narrower."),
         ("Do I always need a proxy for API security testing?","No. A proxy captures everything (including non-browser clients) but needs setup. For browser-only testing, an extension like Pawse avoids the proxy and certificate entirely."),
-        ("What can't a browser tool do that Burp can?","Automated scanning, powerful fuzzing (Intruder), and capturing traffic from non-browser clients. Use Burp or ZAP for those.")])
+        ("What can't a browser tool do that Burp can?","Deep automated scanning with crawling, large-scale fuzzing (Intruder), and capturing traffic from non-browser clients. Use Burp or ZAP for those.")])
 
 B(slug="what-is-idor-bola-and-how-to-test-it",
   title="What is IDOR / BOLA, and how to test for it in the browser",
@@ -740,7 +741,7 @@ B(slug="what-is-idor-bola-and-how-to-test-it",
   sections=[
     ("What IDOR / BOLA actually is","An endpoint returns an object by id — <code>GET /api/orders/42</code> — but never checks whether the caller is allowed to see object 42. Change the id, or send the request as a different user, and you get back someone else's data. The fix is server-side authorization on every object access; the test is to try reaching one user's data as another.",None),
     ("How to test it by hand","Capture a request that fetches a resource you own. Then either (a) remove the <code>Authorization</code> header or cookie and resend — if you still get a 2xx, that's a red flag — or (b) resend the exact request with a second, lower-privilege user's token. If the second user gets the first user's data, you've found BOLA.",None),
-    ("Testing it in the browser with Pawse","Pawse (ours) makes this a couple of clicks: save each identity as an auth profile, capture the request, and use the Repeater to replay it as another profile. Mark a profile as one that <em>should</em> be denied, and Pawse raises a high finding if it still gets a 2xx. Because the replay runs in your armed tab, it carries real cookies and CORS. See <a href='../use-cases/test-broken-authorization.html'>testing broken authorization</a>.","../comparisons/pawse-vs-burp-suite.html"),
+    ("Testing it in the browser with Pawse","Pawse (ours) makes this a couple of clicks: save each identity as an auth profile, capture the request, and use the Repeater to replay it as another profile. Mark a profile as one that <em>should</em> be denied, and Pawse raises a high finding if it still gets a 2xx. A profile replaces the original Authorization and cookies, so save whichever one your app uses. See <a href='../use-cases/test-broken-authorization.html'>testing broken authorization</a>.","../comparisons/pawse-vs-burp-suite.html"),
     ("Doing it at scale","For large apps and professional work, Burp Suite with the Autorize or Auth Analyzer extensions automates the dual-identity comparison across every request — more thorough than a manual, per-request replay. Browser tools are for quick, targeted checks.",None),
   ],
   closing="BOLA is common because it's an easy mistake and an easy thing to forget to test. Whether you use a browser tool for a quick pass or Burp for a full sweep, the core method is the same: try to reach one user's objects as another, and make sure the server says no.",

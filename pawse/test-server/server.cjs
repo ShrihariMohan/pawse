@@ -25,7 +25,7 @@ function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', APP_ORIGIN);
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'authorization,content-type,x-test,x-role,x-request-id');
+  res.setHeader('Access-Control-Allow-Headers', 'authorization,content-type,x-test,x-role,x-request-id,x-pawse-replay');
   res.setHeader('Access-Control-Max-Age', '0');
 }
 function json(res, status, obj) {
@@ -57,6 +57,11 @@ http.createServer(async (req, res) => {
   if (p === '/api/login' && req.method === 'POST') {
     res.setHeader('Set-Cookie', 'pawse_session=cookie-abc123; Path=/; HttpOnly; SameSite=Lax');
     return json(res, 200, { ok: true });
+  }
+  if (p === '/api/me') {
+    // Correctly protected by a session cookie, for cookie-based replay tests.
+    if (!/pawse_session=cookie-abc123/.test(req.headers.cookie || '')) return json(res, 401, { error: 'Log in first' });
+    return json(res, 200, { user: 'cookie-user' });
   }
   if (p === '/api/orders' && req.method === 'POST') {
     if (!auth) return json(res, 401, { error: 'Missing Authorization' });

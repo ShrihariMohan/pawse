@@ -1,8 +1,8 @@
 // Pawse service worker. Owns the Chrome debugger session for one armed tab, pauses matching
 // requests with the DevTools Protocol Fetch domain, and applies one decision per paused request.
-// Nothing here makes network calls of its own.
+// The only requests Pawse starts are replays (Repeater, fuzzer, scanner), and only when the tester runs them.
 import { ruleMatches, safeOrigin, templatePath, endpointKey, compilePath } from './lib/match.js';
-import { headersToList, getHeader, sameHeaders, isTextualContentType, redactHeaders, redactBody, enforceLockedHeaders, stripResponseFraming, isReadOnlyResponseHeader } from './lib/headers.js';
+import { headersToList, getHeader, sameHeaders, isTextualContentType, redactHeaders, redactBody, hasRedaction, isSensitiveHeader, isSensitiveKey, enforceLockedHeaders, stripResponseFraming, isReadOnlyResponseHeader } from './lib/headers.js';
 import { headerChanges, bodyChanges } from './lib/diff.js';
 import { outgoingBody, parseQuery, sameQuery, withQuery, queryChanges, statusPhrase, validStatus } from './lib/body.js';
 import { headerFindings, cookieFindings, bodyFindings, editFindings, splitSetCookie, findingId } from './lib/checks.js';
@@ -27,6 +27,8 @@ const S = {
   armed: null, // { tabId, origin, since }
   paused: new Map(), // Fetch requestId -> record (bodies and headers live only here, in memory)
   completed: [], // redacted snapshots, newest first; mirrored to chrome.storage.session (memory only)
+  raw: new Map(), // replayKey -> the unredacted request, for the Repeater, fuzzer and scanner. Memory only, gone on disarm
+  replays: new Map(), // marker -> { origin, headers, applied } for a replay in flight
   notices: [],
   misses: [], // API calls from the armed tab that nearly matched a rule, with the reason they didn't
   watch: new Map(), // networkId -> snapshot id, for redirect hops of edited requests
@@ -182,7 +184,8 @@ function applyPatterns() {
       else for (const o of tResp.origins) patterns.push({ urlPattern: `${o}/*`, requestStage: 'Response' });
     }
     // While an edited request may still redirect, watch every hop so out-of-scope ones can be blocked.
-    if (S.watch.size) patterns.push({ urlPattern: '*', requestStage: 'Request' });
+    // A replay's credentials are added here, so every replay must pass through Pawse.
+    if (S.watch.size || S.replays.size) patterns.push({ urlPattern: '*', requestStage: 'Request' });
     try {
       if (patterns.length) await send('Fetch.enable', { patterns });
       else await send('Fetch.disable');
@@ -294,8 +297,11 @@ function snapshotOf(rec, outcome, sentHeaders, sentBody, sentQuery) {
   if (rec.stage === 'response') return responseSnapshotOf(rec, outcome, null, null, null);
   const ct = rec.contentType;
   const qc = sentQuery ? queryChanges(rec.query, sentQuery) : [];
+  const replayKey = crypto.randomUUID();
+  S.raw.set(replayKey, { method: rec.method, url: qc.length ? withQuery(rec.url, sentQuery) : rec.url, headers: sentHeaders || rec.headers || [], body: sentBody ?? rec.body ?? '' });
+  if (S.raw.size > MAX_COMPLETED * 2) S.raw.delete(S.raw.keys().next().value);
   return {
-    stage: 'request', queryChanges: qc, sentUrl: qc.length ? withQuery(rec.url, sentQuery) : null,
+    replayKey, stage: 'request', queryChanges: qc, sentUrl: qc.length ? withQuery(rec.url, sentQuery) : null,
     id: rec.id, networkId: rec.networkId, method: rec.method, url: rec.url, apiOrigin: rec.apiOrigin,
     appOrigin: rec.appOrigin, pathTemplate: rec.pathTemplate, endpointKey: rec.endpointKey,
     ruleName: rec.ruleName, contentType: ct, isRedirectHop: rec.isRedirectHop,
@@ -410,6 +416,8 @@ function clearSession() {
   S.fulfilled.clear();
   S.autoTamperResp.clear();
   S.originProbe.clear();
+  S.raw.clear();
+  S.replays.clear();
   S.misses = [];
   S.armed = null;
   chrome.storage.session.remove('armedTabId');
@@ -600,12 +608,41 @@ async function applyRequestTransform(requestId, networkId, method, request, t) {
   broadcast();
 }
 
+// Adds a replay's credentials as it leaves the browser. Page scripts never see them, and Cookie, which
+// page code can't set, is really replaced. Credentials don't follow a redirect to another origin.
+async function continueReplay(requestId, request, replay) {
+  const sameOrigin = safeOrigin(request.url) === replay.origin;
+  const params = { requestId };
+  if (replay.headers.length) {
+    const owned = new Set(replay.headers.map((h) => h.name.toLowerCase()));
+    params.headers = [...headersToList(request.headers).filter((h) => !owned.has(h.name.toLowerCase()) && h.name.toLowerCase() !== 'content-length'), ...(sameOrigin ? replay.headers : [])];
+  }
+  try {
+    await send('Fetch.continueRequest', params);
+    if (sameOrigin) replay.applied = true;
+  } catch { await send('Fetch.failRequest', { requestId, errorReason: 'Failed' }).catch(() => {}); }
+}
+
 async function onPaused(p) {
   if (p.responseStatusCode !== undefined || p.responseErrorReason) return onResponsePaused(p);
   const { requestId, request, networkId } = p;
   const cont = () => send('Fetch.continueRequest', { requestId }).catch(() => {});
   // Pawse's own replay requests carry a marker and are never paused, tampered or indexed.
-  if (Object.keys(request.headers || {}).some((k) => k.toLowerCase() === 'x-pawse-replay')) return cont();
+  // Only markers Pawse issued count, so a page can't use the header to avoid being paused.
+  const reqList = headersToList(request.headers);
+  const replay = S.replays.get(getHeader(reqList, 'x-pawse-replay'));
+  if (replay) return continueReplay(requestId, request, replay);
+  // A replay preflight asks to send the X-Pawse-Replay marker header. Pawse answers it permissively
+  // so its own replay isn't blocked by the real server's CORS allow-list.
+  if (S.replays.size && request.method === 'OPTIONS' && getHeader(reqList, 'access-control-request-headers').toLowerCase().includes('x-pawse-replay')) {
+    return send('Fetch.fulfillRequest', { requestId, responseCode: 204, responsePhrase: 'No Content', responseHeaders: [
+      { name: 'Access-Control-Allow-Origin', value: S.armed.origin },
+      { name: 'Access-Control-Allow-Credentials', value: 'true' },
+      { name: 'Access-Control-Allow-Methods', value: getHeader(reqList, 'access-control-request-method') || 'GET' },
+      { name: 'Access-Control-Allow-Headers', value: getHeader(reqList, 'access-control-request-headers') },
+      { name: 'Access-Control-Max-Age', value: '0' },
+    ] }).catch(cont);
+  }
   const url = request.url;
   const method = request.method;
   const apiOrigin = safeOrigin(url);
@@ -636,18 +673,6 @@ async function onPaused(p) {
     // A mocked API may not exist yet, so Pawse answers the preflight for mock rules itself.
     const hdr = headersToList(request.headers);
     const realMethod = getHeader(hdr, 'access-control-request-method');
-    // A replay preflight asks to send the X-Pawse-Replay marker header. Pawse answers it permissively
-    // so its own replay isn't blocked by the real server's CORS allow-list.
-    const reqHeaders = (getHeader(hdr, 'access-control-request-headers') || '').toLowerCase();
-    if (reqHeaders.includes('x-pawse-replay')) {
-      return send('Fetch.fulfillRequest', { requestId, responseCode: 204, responsePhrase: 'No Content', responseHeaders: [
-        { name: 'Access-Control-Allow-Origin', value: S.armed.origin },
-        { name: 'Access-Control-Allow-Credentials', value: 'true' },
-        { name: 'Access-Control-Allow-Methods', value: realMethod || 'GET' },
-        { name: 'Access-Control-Allow-Headers', value: getHeader(hdr, 'access-control-request-headers') || '*' },
-        { name: 'Access-Control-Max-Age', value: '0' },
-      ] }).catch(cont);
-    }
     const mockRule = S.rules.find((r) => r.mode === 'mock' && ruleMatches(r, S.armed.origin, realMethod, url));
     if (mockRule && S.index[endpointOf(realMethod, url).endpointKey]?.intercept !== false) {
       S.fulfilled.add(networkId);
@@ -1150,22 +1175,35 @@ async function runScan(targets, checkIds) {
 }
 
 // Runs a fetch inside the armed tab's page and returns the response. The marker header keeps
-// Pawse from pausing its own replay. Secret profile values live only in the worker.
+// Pawse from pausing its own replay. Credential headers are left out of the page's code: the worker
+// adds them in continueReplay.
 let replaySeq = 0;
 async function replayRequest(request, profileId) {
   if (!S.armed) throw new Error('Arm the tab you are testing, then replay.');
   const profile = profileId ? S.profiles.find((p) => p.id === profileId) : null;
   if (profileId && !profile) throw new Error('That auth profile no longer exists.');
   const marker = `r${Date.now()}-${++replaySeq}`;
-  const headers = {};
-  for (const h of request.headers || []) if (h.name && h.name.trim()) headers[h.name.trim()] = String(h.value ?? '');
-  // The profile's header overrides replace matching headers (case-insensitive).
-  if (profile) for (const h of profile.headers) {
-    for (const k of Object.keys(headers)) if (k.toLowerCase() === h.name.toLowerCase()) delete headers[k];
-    headers[h.name] = h.value;
+  let list = (request.headers || []).filter((h) => h.name && h.name.trim()).map((h) => ({ name: h.name.trim(), value: String(h.value ?? '') }));
+  // A profile is a different identity, so the original Authorization and Cookie never go with it.
+  // Its own headers then replace matching ones (case-insensitive).
+  let carried = [];
+  if (profile) {
+    const own = new Set(profile.headers.map((h) => h.name.toLowerCase()));
+    list = list.filter((h) => !own.has(h.name.toLowerCase()) && !/^(authorization|cookie)$/i.test(h.name));
+    carried = list.filter((h) => isSensitiveHeader(h.name) && !/csrf|xsrf/i.test(h.name)).map((h) => h.name);
+    try { for (const k of new Set(new URL(request.url).searchParams.keys())) if (isSensitiveKey(k)) carried.push(`${k} in the URL`); } catch { /* reported by the page */ }
+    list.push(...profile.headers.map((h) => ({ name: h.name, value: h.value })));
   }
+  const stale = list.filter((h) => hasRedaction(h.value)).map((h) => h.name);
+  if (hasRedaction(request.body)) stale.push('the body');
+  if (stale.length) throw new Error(`Pawse no longer has the original values for ${stale.join(', ')}. Replace the [redacted] text, or capture the request again.`);
+  // Without a Cookie header the page's own cookies are used, unless the caller or a profile rules them out.
+  const noPageCookies = !!profile || request.cookies === 'none' || list.some((h) => /^cookie$/i.test(h.name));
+  const secret = list.filter((h) => isSensitiveHeader(h.name));
+  const headers = {};
+  for (const h of list) if (!isSensitiveHeader(h.name)) headers[h.name] = h.value;
   headers['X-Pawse-Replay'] = marker;
-  const init = { method: request.method || 'GET', headers, credentials: 'include' };
+  const init = { method: request.method || 'GET', headers, credentials: noPageCookies ? 'omit' : 'include' };
   if (request.body != null && request.body !== '' && !/^(GET|HEAD)$/i.test(init.method)) init.body = request.body;
   const expr = `(async () => { const t0 = performance.now(); const call = self[\'fetch\'];
     try {
@@ -1174,11 +1212,16 @@ async function replayRequest(request, profileId) {
       return { ok: true, status: r.status, statusText: r.statusText, headers: h, body: text, ms: Math.round(performance.now() - t0) };
     } catch (e) { return { ok: false, error: String(e && e.message || e), ms: Math.round(performance.now() - t0) }; }
   })()`;
+  const flight = { origin: safeOrigin(request.url), headers: secret, applied: false };
+  S.replays.set(marker, flight);
   let res;
   try {
+    await applyPatterns();
     const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
     res = r?.result?.value;
   } catch (e) { throw new Error(`Couldn't run the replay in the page: ${e.message}`); }
+  finally { S.replays.delete(marker); applyPatterns(); }
+  if (res?.ok && !flight.applied) throw new Error('Pawse could not set the credentials on this replay, so its result was discarded.');
   if (!res) throw new Error('The replay returned nothing.');
   const label = profile ? profile.name : 'As sent';
   const body = res.ok ? res.body : '';
@@ -1190,8 +1233,11 @@ async function replayRequest(request, profileId) {
     headers: redactHeaders(res.headers || []), body: redactBody(body, ct), bodyLength: body.length,
     at: Date.now(),
   };
+  // Other credentials from the original request may be what let it in, so that isn't evidence.
+  if (carried.length) snap.note = `Also sent from the original request: ${carried.join(', ')}. Add ${carried.length > 1 ? 'them' : 'it'} to the profile for a clean identity test.`;
+  snap.inconclusive = carried.length > 0;
   // IDOR/BOLA heuristic: a profile marked "should be forbidden" that still gets a 2xx.
-  if (profile?.expectForbidden && res.ok && res.status >= 200 && res.status < 300) {
+  if (profile?.expectForbidden && !carried.length && res.ok && res.status >= 200 && res.status < 300) {
     const ep = endpointOf(request.method, request.url);
     addFindings([{ check: 'auth-removed-accepted', severity: 'high', title: 'Possible IDOR/BOLA: forbidden profile got a 2xx',
       detail: `Replaying ${request.method} ${ep.pathTemplate} as "${profile.name}" returned ${res.status}, but that profile is marked as one that should be denied.`, subject: profile.name }], ep);
@@ -1218,7 +1264,7 @@ const handlers = {
   indexDelete: async ({ key }) => { delete S.index[key]; persistSoon(); broadcast(); },
   indexClear: async () => { S.index = {}; persistSoon(); broadcast(); },
   indexRearm: async ({ key }) => rearmEndpoint(key),
-  clearHistory: async () => { S.completed = []; S.notices = []; persistSoon(); broadcast(); },
+  clearHistory: async () => { S.completed = []; S.raw.clear(); S.notices = []; persistSoon(); broadcast(); },
   dismissNotices: async () => { S.notices = []; broadcast(); },
   clearMisses: async () => { S.misses = []; broadcast(); },
   // Saved history (opt-in) and findings, used by the Workspace and Settings pages.
@@ -1272,6 +1318,8 @@ const handlers = {
     for (const pid of profileIds && profileIds.length ? profileIds : [null]) out.push(await replayRequest(request, pid));
     return out;
   },
+  // The unredacted request behind a snapshot, or null once it's gone (disarm, restart or clear).
+  replayBase: async ({ key }) => S.raw.get(key) || null,
   runScan: async ({ targets, checks }) => runScan(targets, checks),
   scanCancel: async () => { if (S.scanState?.running) S.scanState.cancel = true; return { ok: true }; },
   captureScreenshot: async () => {
@@ -1282,6 +1330,7 @@ const handlers = {
   // Settings > Delete all Pawse data. Disarms, then removes everything Pawse stored in this profile.
   wipeAll: async () => {
     await disarm('user');
+    S.raw.clear();
     clearTimeout(persistTimer);
     await chrome.storage.local.clear();
     await chrome.storage.session.clear();

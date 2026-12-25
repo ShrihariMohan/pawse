@@ -486,7 +486,7 @@ await check('Settings page: privacy statement, advanced headers switch, rules ex
   await sp.goto(`chrome-extension://${extId}/settings.html`);
   await sp.waitForSelector('#privacy .promise');
   const text = await sp.textContent('#privacy');
-  assert(/collects nothing/i.test(text) && /no network requests of its own/i.test(text), 'privacy statement');
+  assert(/collects nothing/i.test(text) && /sends nothing to its developer or to third parties/i.test(text), 'privacy statement');
   const was = !!(await state()).settings.advancedHeaders;
   await sp.click('button[aria-label="Advanced header editing"]');
   await sleep(200);
@@ -596,6 +596,95 @@ await check('Multipart pauses for header editing when the setting is on; body st
 
 
 
+// ---------- Copies and replays that go through the interface ----------
+await check('Copy as Postman redacts the headers, body and URL of a paused request', async () => {
+  savedRules = await baseRules();
+  const p = page.evaluate((api) => fetch(`${api}/api/users/7?access_token=URLSECRET`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin-token' }, body: '{"name":"Ada","password":"hunter2"}' }).then((r) => r.status), API);
+  const [r] = await waitPaused('/api/users/7');
+  const panel = await ctx.newPage();
+  await panel.addInitScript(() => { window.__clip = []; navigator.clipboard.writeText = async (t) => { window.__clip.push(t); }; });
+  await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
+  await panel.click('text=Copy as Postman');
+  const [text] = await panel.evaluate(() => window.__clip);
+  await H('decide', { id: r.id, action: 'original' });
+  await p;
+  await panel.close();
+  assert(text.includes('Ada'), 'ordinary fields are kept');
+  for (const secret of ['admin-token', 'hunter2', 'URLSECRET']) assert(!text.includes(secret), `leaked ${secret}`);
+});
+
+await check('Repeater "As sent" replays the original credentials, opened from the side panel', async () => {
+  const p = page.evaluate((api) => fetch(`${api}/api/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer viewer-token' }, body: '{"sku":"UI","password":"pw1"}' }).then((r) => r.status), API);
+  const [r] = await waitPaused('/api/orders');
+  await H('decide', { id: r.id, action: 'original' });
+  assert(await p === 403, 'viewer is denied');
+  await sleep(400);
+  const stored = await sw.evaluate(async () => JSON.stringify([await chrome.storage.session.get(null), await chrome.storage.local.get(null)]));
+  assert(!stored.includes('viewer-token') && !stored.includes('pw1'), 'originals must stay in memory');
+  assert(!JSON.stringify(await state()).includes('viewer-token'), 'originals must not be broadcast');
+  await resetLog();
+  const panel = await ctx.newPage();
+  await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
+  await panel.locator('.qrow', { hasText: '/api/orders' }).first().click();
+  const [ws] = await Promise.all([ctx.waitForEvent('page'), panel.click('text=Replay in Workspace')]);
+  await ws.click('button:text-is("Send")');
+  await ws.waitForSelector('.rep-card');
+  const card = await ws.textContent('.rep-head');
+  const got = await arrivals('/api/orders');
+  await ws.close(); await panel.close();
+  assert(card.includes('403'), `replay should match the original: ${card}`);
+  assert(got.length === 1 && got[0].headers.authorization === 'Bearer viewer-token' && got[0].body.includes('pw1'), JSON.stringify(got));
+});
+
+await check('Cookie identities: a profile replaces the page session, with no false IDOR', async () => {
+  await H('findingsClear');
+  await sw.evaluate(() => chrome.storage.local.set({ profiles: [
+    { id: 'cb', name: 'Cookie B', headers: [{ name: 'Cookie', value: 'pawse_session=user-b' }], expectForbidden: true, createdAt: 1 },
+    { id: 'tb', name: 'Token B', headers: [{ name: 'Authorization', value: 'Bearer PROFILESECRET' }], expectForbidden: true, createdAt: 1 },
+    { id: 'ok', name: 'Same user', headers: [{ name: 'Cookie', value: 'pawse_session=cookie-abc123' }], createdAt: 1 },
+  ] }));
+  await sleep(150);
+  await page.evaluate(() => { const f = window.fetch; window.__f = f; window.__seen = []; window.fetch = function (u, i) { window.__seen.push(JSON.stringify(i || {})); return f.apply(this, arguments); }; });
+  await resetLog();
+  const request = { method: 'GET', url: API + '/api/me', headers: [], body: null };
+  const out = await H('replayAll', { request, profileIds: [null, 'cb', 'tb', 'ok'] });
+  const seen = await page.evaluate(() => { window.fetch = window.__f; return window.__seen.join(); });
+  assert(out.map((r) => r.status).join() === '200,401,401,200', out.map((r) => r.status).join());
+  const got = await arrivals('/api/me');
+  assert(got[1].headers.cookie === 'pawse_session=user-b', `cookie sent: ${got[1].headers.cookie}`);
+  assert(!got[2].headers.cookie && got[2].headers.authorization === 'Bearer PROFILESECRET', JSON.stringify(got[2].headers));
+  assert(!Object.values((await state()).findings).some((f) => /IDOR/.test(f.title)), 'false IDOR finding');
+  assert(seen.includes('Pawse') && !seen.includes('PROFILESECRET') && !seen.includes('user-b'), 'page scripts must not see profile values');
+  const carried = await H('replay', { request: { method: 'GET', url: API + '/api/orders/42', headers: [{ name: 'X-API-Key', value: 'k' }], body: null }, profileId: 'cb' });
+  assert(carried.inconclusive && /X-API-Key/.test(carried.note), 'a carried credential is inconclusive');
+  assert(!Object.values((await state()).findings).some((f) => /IDOR/.test(f.title)), 'inconclusive must not raise a finding');
+  await sw.evaluate(() => chrome.storage.local.remove('profiles'));
+});
+
+await check('Scanner does not report an auth bypass on a protected cookie API', async () => {
+  await H('findingsClear');
+  await sw.evaluate(() => chrome.storage.local.set({ scan: { delayMs: 0, maxRequests: 50, checks: { 'auth-bypass': true } } }));
+  await sleep(150);
+  await resetLog();
+  await H('runScan', { targets: [{ method: 'GET', url: API + '/api/me', headers: [{ name: 'Cookie', value: 'pawse_session=cookie-abc123' }], body: null }], checks: ['auth-bypass'] });
+  const got = await arrivals('/api/me');
+  assert(got.length === 2 && got[0].headers.cookie && !got[1].headers.cookie, JSON.stringify(got.map((g) => g.headers.cookie)));
+  assert(!Object.values((await state()).findings).some((f) => f.check === 'auth-removed-accepted'), 'false auth bypass');
+  await sw.evaluate(() => chrome.storage.local.remove('scan'));
+});
+
+await check('Redacted placeholders are never sent, and a made-up replay marker does not skip pausing', async () => {
+  await resetLog();
+  let error = '';
+  try { await H('replay', { request: { method: 'GET', url: API + '/api/orders/42', headers: [{ name: 'Authorization', value: 'Bearer [redacted, 12 chars]' }], body: null } }); } catch (e) { error = e.message; }
+  assert(/no longer has the original values/.test(error), error || 'replay should refuse');
+  assert((await arrivals()).length === 0, 'nothing should be sent');
+  const p = page.evaluate((api) => fetch(`${api}/api/search?m=1`, { headers: { 'X-Pawse-Replay': 'fake' } }).then((r) => r.status), API);
+  const [held] = await waitPaused('/api/search');
+  await H('decide', { id: held.id, action: 'original' });
+  await p;
+});
+
 // ---------- Phase 5: replay, replay-as, screenshots, OpenAPI, rearm ----------
 await check('Replay resends a request from the page and returns the response', async () => {
   savedRules = await baseRules();
@@ -698,12 +787,14 @@ await check('Request match-replace rewrites the body automatically (no pause)', 
 });
 
 await check('Response match-replace rewrites the response the app receives', async () => {
+  // Without this, the pause rule holds the request until the 120-second release.
+  await setRules(savedRules.map((r) => ({ ...r, enabled: false })));
   await sw.evaluate((api) => chrome.storage.local.set({ matchReplace: [{ id: 'm2', enabled: true, name: 'open->closed', target: 'resp-body', find: 'open', replace: 'closed', regex: false, apiOrigin: api }] }), API);
   await sleep(200);
   const res = await run('getOrder');
   assert(res.status === 200 && JSON.parse(res.body).status === 'closed', `response not replaced: ${res.body}`);
   await sw.evaluate(() => chrome.storage.local.remove('matchReplace'));
-  await sleep(150);
+  await setRules(savedRules);
 });
 
 await check('Redirect rule sends a request to another path automatically', async () => {
@@ -787,7 +878,9 @@ await check('Top-level navigation disarms the tab', async () => {
   assert(!s.armed, 'still armed');
 });
 
-await check('Extension code makes no network calls of its own', async () => {
+await check('Only the user-started replay sends requests; no other network calls or remote URLs', async () => {
+  const callers = ['background.js', 'sidepanel.js', 'settings.js', 'workspace.js'].filter((f) => /self\[\\?['"]fetch/.test(fs.readFileSync(path.join(EXT, f), 'utf8')));
+  assert(callers.join() === 'background.js', `replay callers: ${callers}`);
   const files = ['background.js', 'sidepanel.js', 'settings.js', 'workspace.js', ...fs.readdirSync(path.join(EXT, 'lib')).map((f) => `lib/${f}`)];
   const offenders = files.filter((f) => /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource/.test(fs.readFileSync(path.join(EXT, f), 'utf8')));
   assert(!offenders.length, offenders.join(', '));

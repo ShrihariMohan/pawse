@@ -43,7 +43,7 @@ Every API Pawse pauses is listed with test counts, outcomes, last response statu
 
 **Intercept again** re-enables a rule for that exact API, creating one if needed. **Copy test summary** turns the filtered list into a table for a ticket or channel.
 
-The index holds metadata only. Bodies and credentials are never written to storage.
+The index holds metadata only, never bodies or credentials. See [Data handling](#data-handling) for everything Pawse stores.
 
 ### Reports
 
@@ -74,7 +74,7 @@ Streamed (`text/event-stream`), binary and responses over 2 MB pass through unch
 
 ### Findings (passive security checks)
 
-Pawse checks the responses your app already receives from your rules' API origins. It never sends requests of its own.
+Pawse checks the responses your app already receives from your rules' API origins. These checks never send requests.
 
 | Severity | Check |
 | --- | --- |
@@ -96,6 +96,10 @@ A rule with **Action: Auto-tamper** rewrites every matching request (and, if you
 
 JSON edits are lossless: a big ID like `12345678901234567890` or an amount like `10.50` keeps its exact digits. Add a delay (ms) to inject latency. Good for regression runs ("always strip `Authorization` on `/admin/**`", "force `amount` to `-1`"). Give rules a **Group** to organise them.
 
+### Redirect rules and match and replace
+
+In Settings, **redirect rules** rewrite the URL of matching requests, and **match and replace** rules change text in URLs, headers or bodies of requests and responses. Both apply without pausing, in plain text or regular expressions, for one API origin or all of them. A request changed by one of these rules is forwarded at once, so it skips pause and mock rules.
+
 ### JWT inspector
 
 When a paused request carries a JSON Web Token in a header or the body, select **Inspect JWT**. Decode and edit the header and payload, see when it expires, and one-click **Set exp to +1h**, **Expire now** or **alg: none**. For `HS256/384/512` enter the secret to re-sign (it stays on your device); `RS/ES` tokens can't be re-signed in the browser, so Pawse keeps or blanks the signature and says so. **Apply** writes the new token back into the request for you to forward.
@@ -104,9 +108,9 @@ When a paused request carries a JSON Web Token in a header or the body, select *
 
 On any paused body, **Test values** inserts one-click fuzzing values: empty, `null`, `0`, `-1`, max-safe-int, an over-64-bit number, a 10,000-character string, unicode and injection probes (`' OR 1=1 --`, `<script>`, path traversal, `${7*7}`). For a JSON body, pick a field and Pawse sets it; otherwise it inserts at the cursor.
 
-### Copy as cURL / fetch
+### Copy as cURL, fetch or Postman
 
-**Copy as cURL** or **Copy as fetch** turns a paused request into a command you can re-run in a terminal or the devtools console. Credentials are replaced with `REDACTED` by default (turn that off in Settings > Tools).
+**Copy as cURL** or **Copy as fetch** turns a paused request into a command you can re-run in a terminal or the devtools console. Credentials are replaced with `REDACTED` by default (turn that off in Settings > Tools), but check the body and URL for secrets before you share the command. **Copy as Postman** always redacts credential headers, secret body fields and secret URL parameters.
 
 ### Multipart uploads
 
@@ -114,12 +118,26 @@ Off by default, multipart form uploads pass through unchanged. Turn on **Pause m
 
 ### Auth profiles and Replay (IDOR/BOLA)
 
-Create **auth profiles** in Settings — a named set of request-header overrides for each identity you test as (User A, User B, admin, no auth). The values are secrets kept only on your device. In the Workspace **Repeater**, resend any captured request as one or more profiles and compare the responses side by side. Mark a profile as **should be denied**, and Pawse raises a high finding if replaying as it still returns a 2xx — the classic IDOR/BOLA signal. The Repeater also resends a request with your own edits any number of times.
+Create **auth profiles** in Settings — a named set of request-header overrides for each identity you test as (User A, User B, admin, no auth). The values are stored unencrypted on your device and sent only to the API you replay against. Use test accounts. In the Workspace **Repeater**, resend any captured request as one or more profiles and compare the responses side by side. Mark a profile as **should be denied**, and Pawse raises a high finding if replaying as it still returns a 2xx — the classic IDOR/BOLA signal. The Repeater also resends a request with your own edits any number of times.
+
+- **As sent** uses the original credentials and cookies. Pawse keeps them in memory until you disarm the tab. After that, it asks you to capture the request again.
+- **A profile is a separate identity.** Its headers replace the original ones, and the original `Authorization` and cookies are never sent with it. For an app that uses session cookies, save a `Cookie` header in the profile.
+- If another credential from the original request goes along, such as `X-API-Key`, the result is marked with a note and no IDOR finding is raised. Add that header to the profile for a clean test.
+
+### Fuzzer and scanner
+
+Both are in the Workspace, start from a request you captured, and send real requests from the armed tab only when you run them.
+
+- **Fuzzer:** sends a list of payloads through one query parameter, header, JSON field or marked position, and flags responses that differ in status or size.
+- **Scanner:** runs the checks you enable in Settings, such as missing authentication, neighbouring IDs, injection and verbose errors, within a request limit. The default checks include injection text in query parameters. Checks that write data are off until you enable aggressive mode. Treat findings as leads to confirm by hand.
+
+### Diff and decoder
+
+**Diff** in the Workspace compares two captured responses. **Decode** in the side panel encodes and decodes Base64, URL, hex and similar formats.
 
 ### Evidence, HAR and OpenAPI
 
-- **Capture screenshot** of the armed tab (via CDP) as evidence.
-- **Export HAR** of your request history (credentials redacted) for other tools.
+- **Export HAR** or **Export Postman** from your request history, with credentials redacted, for other tools.
 - **Import OpenAPI / Swagger** (JSON) to seed the API index, then watch the **coverage** bar ("tested X of Y") as you work. Filter the index by **From spec**.
 
 ### Keyboard shortcuts
@@ -140,6 +158,7 @@ Open it from the gear in the side panel (or `chrome://extensions` > Pawse > Exte
 - **Tools and testing:** pause multipart uploads, and redact credentials in Copy as cURL / fetch.
 - **Auth profiles:** header-override sets for Replay as another identity (IDOR/BOLA).
 - **Stay armed on reload** toggle lives under Interception. (The snippets, JWT inspector and copy tools are always available on a paused request.)
+- **Theme, scanner checks, redirects and match and replace** each have their own section.
 - **Rules:** switch or delete rules, **Export rules** to a `.json` file, **Import rules** (validated, previewed, add or replace).
 - **Backup and restore:** export or import settings and rules in one file, optionally with the API index and notes.
 - **Workspace:** opens the Workspace.
@@ -155,11 +174,11 @@ A full-tab page (the window icon in the side panel, or Settings > Open Workspace
 These were confirmed in the end-to-end tests:
 
 - **CORS preflights pass through.** Chrome pauses `OPTIONS` preflights too, so Pawse lets them through unless a rule names `OPTIONS`. The real request pauses right after.
-- **A redirect hop carries the original body and headers.** After a 307, Chrome sends the next hop without your edits. If you removed `Authorization`, the hop has it again. In-scope hops pause with a warning and an **Apply previous edits** button. Pawse never re-applies edits by itself.
+- **Check redirect hops yourself.** After a 307, whether the next hop carries your edits depends on the Chrome version: on Chrome 159 it carried the edited body, while earlier testing saw the original body and headers. In-scope hops pause with a warning and an **Apply previous edits** button. Pawse never re-applies edits by itself.
 - **Added headers skip CORS approval.** A header you add after the preflight is sent even if the server didn’t allow it. A pass in Pawse doesn’t prove a real browser client could send that header.
 - **Out-of-scope redirects of edited requests are blocked**, but Chrome may first send a credential-less preflight to the redirect target.
 - **Not supported in this release:** multipart, binary and streamed bodies pass through unchanged, with a notice. Requests from cross-origin iframes and from the app’s own service worker are separate targets and don’t pause.
-- **Any top-level navigation disarms the tab**, including a reload. Re-arm with one click.
+- **Any top-level navigation disarms the tab**, including a reload unless **Stay armed when the page reloads** is on.
 
 ## Troubleshooting: nothing pauses
 
@@ -173,20 +192,22 @@ Check these in order:
 
 ## Data handling
 
-**Pawse collects nothing.** No backend, telemetry, account, remote code or synced storage. Pawse makes no network requests of its own; the e2e suite checks this.
+**Pawse collects nothing.** No backend, telemetry, account, remote code or synced storage. Pawse sends nothing to its developer or to third parties. The Repeater, fuzzer and scanner send requests to your API only when you run them.
 
 | Data | Where | Lifetime |
 | --- | --- | --- |
-| Rules, settings, API index, notes | `chrome.storage.local` | Until you delete them or uninstall |
+| Rules (including mock bodies and tamper values), redirects, match and replace, settings, API index, notes | `chrome.storage.local` | Until you delete them or uninstall |
+| Auth profiles, including tokens and cookies, unencrypted | `chrome.storage.local` | Until you delete them or uninstall |
 | Findings (endpoint, check, header or cookie name; no values) | `chrome.storage.local` | Until you clear them |
 | Paused request and response headers, bodies, drafts | Service worker memory | Until a decision, timeout or disarm |
+| Recent requests with original credentials, for the Repeater, fuzzer and scanner | Service worker memory | Until disarm or you select Clear |
 | Up to 25 recent snapshots (redacted) | `chrome.storage.session`, memory only | Until Chrome restarts or you select Clear |
 | **Saved history, opt-in, off by default:** up to 500 snapshots with headers, request and response bodies, credentials and secret fields redacted; other body values kept as they were | `chrome.storage.local` | Until you turn it off (which deletes it), delete it, or uninstall |
 
 ## Test it
 
 ```bash
-npm test                 # unit tests (Node 18+)
+npm test                 # unit tests (Node 22 or later)
 npm run test-server      # app :4100, API :4200, out-of-scope :4300
 npm run test:e2e         # in another terminal; needs Playwright with Chromium
 ```

@@ -75,13 +75,15 @@ function privacySection() {
   return section('privacy', 'Privacy and data', null,
     h('div', { class: 'promise' },
       h('strong', { text: 'Pawse collects nothing.' }),
-      h('p', { text: 'No analytics, no telemetry, no account, no backend, no remote code. Pawse makes no network requests of its own; it only holds or rewrites the requests your app makes. Everything below lives in this Chrome profile on this device and is never synced or sent anywhere.' })),
+      h('p', { text: 'No analytics, no telemetry, no account, no backend, no remote code. Pawse sends nothing to its developer or to third parties. The Repeater, fuzzer and scanner send requests to your API only when you run them. Everything below lives in this Chrome profile on this device and is never synced.' })),
     h('table', { class: 'ptable' },
       h('thead', {}, h('tr', {}, h('th', { text: 'What' }), h('th', { text: 'Where' }), h('th', { text: 'How long' }))),
       h('tbody', {},
         [['Rules, settings, API index and your notes', 'chrome.storage.local', 'Until you delete them or uninstall Pawse'],
           ['Security findings (endpoint, check name, header or cookie name; never values)', 'chrome.storage.local', 'Until you clear them'],
+          ['Auth profiles, including the tokens and cookies you enter, unencrypted', 'chrome.storage.local', 'Until you delete them or uninstall Pawse'],
           ['Paused request and response headers, bodies and drafts', 'Service worker memory', 'Until you decide, the timeout, or disarm'],
+          ['Recent requests with original credentials, for the Repeater, fuzzer and scanner', 'Service worker memory', 'Until disarm or you clear them'],
           ['Last 25 requests, with credentials and secret fields redacted', 'chrome.storage.session (memory)', 'Until Chrome restarts or you clear them'],
           ['Saved request history, only if you turn it on below', 'chrome.storage.local', s.keepHistory ? `On: ${hist} of up to ${MAX_HISTORY} saved` : 'Off: nothing saved'],
         ].map((r) => h('tr', {}, r.map((c) => h('td', { text: c })))))),
@@ -224,7 +226,7 @@ function rulesSection() {
     h('div', { class: 'row' },
       h('button', { class: 'btn primary', type: 'button', text: 'Export rules', disabled: !rules.length, onclick: () => {
         download(`pawse-rules-${stamp()}.json`, JSON.stringify(exportRulesFile(rules), null, 2));
-        toast(`Exported ${rules.length} rule${rules.length > 1 ? 's' : ''}. The file holds origins, methods, paths and mock bodies; no credentials.`);
+        toast(`Exported ${rules.length} rule${rules.length > 1 ? 's' : ''}. The file holds origins, methods, paths, mock bodies and tamper values. Check it for secrets before you share it.`);
       } }),
       h('button', { class: 'btn', type: 'button', text: 'Import rules…', onclick: () => importFlow('rules') })),
     h('p', { class: 'prow-help', text: 'Rule files are plain JSON. Check a file from someone else before importing it: every origin is validated, but a rule decides which of your requests Pawse pauses or mocks.' }));

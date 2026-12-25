@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { compilePath, explainMatch, templatePath, normalizeOrigin, looksLikeTestHost, endpointKey } from '../extension/lib/match.js';
-import { isReadOnlyHeader, isSensitiveHeader, redactHeaderValue, redactBody, isSensitiveKey, sameHeaders } from '../extension/lib/headers.js';
+import { isReadOnlyHeader, isSensitiveHeader, redactHeaderValue, redactBody, isSensitiveKey, sameHeaders, redactUrl } from '../extension/lib/headers.js';
 import { headerChanges, bodyChanges, describeChanges } from '../extension/lib/diff.js';
 import { buildRequestReport, buildIndexSummary, defaultTitle } from '../extension/lib/export.js';
 
@@ -543,4 +546,43 @@ test('added passive checks: secrets, clickjacking, token-in-url, graphql, pii', 
   const hf = headerFindings2({ url: 'https://api.test/x?token=abcdef123', status: 200, headers: { 'content-type': 'text/html' } });
   assert.ok(hf.some((f) => f.check === 'token-in-url'));
   assert.ok(hf.some((f) => f.check === 'no-clickjacking'));
+});
+
+test('redaction covers common secret keys, tokens in any field, and text that does not parse', () => {
+  const J = 'application/json';
+  for (const k of ['jwt', 'sessionId', 'auth', 'pwd', 'passphrase', 'pan', 'cardNo', 'accountNumber', 'iban', 'securityCode']) assert.ok(!redactBody(JSON.stringify({ [k]: 'S3CRET' }), J).includes('S3CRET'), k);
+  assert.ok(redactBody('{"name":"Ada","note":"ok"}', J).includes('Ada'));
+  assert.ok(!redactBody('{"a":1,"password":"S3CRET",}', J).includes('S3CRET'), 'malformed JSON');
+  assert.ok(!redactBody('{"password":"S3CR', J).includes('S3CR'), 'truncated JSON');
+  assert.equal(redactBody('<a><password>S3CRET</password><id>7</id></a>', 'text/xml'), '<a><password>[redacted]</password><id>7</id></a>');
+  assert.ok(!redactBody('{"value":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"}', J).includes('eyJ'));
+  assert.equal(redactHeaderValue('Authorization', 'Bearer [redacted, 5 chars]'), 'Bearer [redacted, 5 chars]', 'idempotent');
+  assert.equal(redactUrl('https://a.test/x?q=a%20b'), 'https://a.test/x?q=a%20b', 'untouched when nothing is secret');
+});
+
+test('Postman and HAR exports redact a live request', () => {
+  const snap = { stage: 'request', method: 'POST', url: 'https://a.test/x?access_token=S3CRET&q=1', pathTemplate: '/x', contentType: 'application/json', ruleName: 'R', outcome: 'captured', sentHeaders: [{ name: 'Authorization', value: 'Bearer S3CRET' }, { name: 'X-Role', value: 'admin' }], sentBody: '{"password":"S3CRET","sku":"A"}' };
+  const pm = JSON.stringify(collectionFromSnap(snap));
+  assert.ok(!pm.includes('S3CRET') && pm.includes('X-Role') && pm.includes('sku'), pm);
+  assert.ok(!JSON.stringify(buildHar([{ ...snap, sentHeaders: [], sentBody: null }])).includes('S3CRET'));
+});
+
+test('website: every internal link and anchor resolves, with no template text left', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../site');
+  const pages = fs.readdirSync(root, { recursive: true }).map(String).filter((f) => f.endsWith('.html'));
+  assert.ok(pages.length >= 24);
+  const bad = [];
+  for (const f of pages) {
+    const file = path.join(root, f);
+    const html = fs.readFileSync(file, 'utf8');
+    if (/Replace this date|\[your |\[date\]/.test(html)) bad.push(`${f}: template text`);
+    for (const [, url] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      if (/^(https?|data|mailto):/.test(url)) continue;
+      const [rel, hash] = url.split('#');
+      const target = rel ? path.resolve(path.dirname(file), rel) : file;
+      if (!fs.existsSync(target)) bad.push(`${f}: ${url}`);
+      else if (hash && !fs.readFileSync(target, 'utf8').includes(`id="${hash}"`)) bad.push(`${f}: ${url} (anchor)`);
+    }
+  }
+  assert.deepEqual(bad, []);
 });

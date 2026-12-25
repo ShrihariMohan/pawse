@@ -1096,7 +1096,7 @@ function renderFindings(force = false) {
       } }));
     findingsShell = { search, chips, list, off };
     view.replaceChildren(
-      h('p', { class: 'lead', text: 'Pawse checks the responses your app already receives from your API origins: CORS, cookies, security headers, leaked card numbers, stack traces, and requests that still succeed after you remove credentials. It never sends requests of its own.' }),
+      h('p', { class: 'lead', text: 'Pawse checks the responses your app already receives from your API origins: CORS, cookies, security headers, leaked card numbers, stack traces, and requests that still succeed after you remove credentials. These checks never send requests.' }),
       off, h('div', { class: 'searchbar' }, search, chips), list, foot);
   }
   const { search, chips, list, off } = findingsShell;
@@ -1288,8 +1288,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 async function sendToRepeater(s) {
-  const req = { method: s.method, url: s.sentUrl || s.url, headers: (s.sentHeaders || s.originalHeaders || []).filter((x) => !/^x-pawse/i.test(x.name)), body: s.sentBody ?? s.originalBody ?? '' };
-  try { await chrome.storage.session.set({ repeaterSeed: { req, at: Date.now() } }); } catch { /* ignore */ }
+  try { await chrome.storage.session.set({ repeaterSeed: { snap: s, at: Date.now() } }); } catch { /* ignore */ }
   chrome.tabs.create({ url: chrome.runtime.getURL('workspace.html#repeater') });
   toast('Opening the Repeater in the Workspace with this request.');
 }
